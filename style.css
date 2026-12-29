@@ -1,0 +1,83 @@
+/* Design from prototype.html. light-dark() picks the first color in light mode. */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#fff, #0c1711);
+  --ink: light-dark(#10201a, #eef5ef);
+  --dim: light-dark(#53635b, #a3b5aa);
+  --line: light-dark(#d3dcd6, #2b3d33);
+  --opt: light-dark(#f1f4f1, #17261d);
+  --turf: #14713d;
+  --turf2: #0f6034;
+  --flag: #ffd426;
+  --bad: light-dark(#b3261e, #ff9a90);
+}
+
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 Barlow, system-ui, sans-serif; overflow-x: clip; padding-bottom: 40px; }
+h1, h2, .n { font-family: "Barlow Condensed", "Arial Narrow", sans-serif; font-weight: 700; line-height: 1.05; margin: 0; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 3px solid var(--flag); outline-offset: 2px; box-shadow: 0 0 0 2px #10201a; }
+[hidden] { display: none !important; }
+.w { max-width: 1080px; margin: auto; padding-inline: 16px; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* Header and football field */
+header { background: var(--turf); color: #fff; padding-top: 22px; }
+.top { display: flex; justify-content: space-between; align-items: end; gap: 12px; }
+h1, .count { font-size: clamp(34px, 8vw, 50px); }
+.count { white-space: nowrap; }
+.top p { margin: 4px 0 0; }
+.field { position: relative; height: 118px; margin-top: 16px; background: repeating-linear-gradient(90deg, var(--turf) 0 10%, var(--turf2) 10% 20%); border-top: 3px solid #fff; overflow: hidden; }
+.yd { position: absolute; top: 0; bottom: 0; width: 2px; background: #ffffff8c; }
+.yd span { position: absolute; bottom: 8px; left: 0; transform: translateX(-50%); font-size: 20px; color: #fffd; padding: 0 4px; }
+.ez { position: absolute; right: 0; top: 0; bottom: 0; width: 10%; background: var(--flag); }
+#ball { position: absolute; top: 26px; left: 5%; width: 46px; margin-left: -23px; transition: left .45s cubic-bezier(.3, 1.3, .5, 1); }
+
+/* Buttons, notes and boxes */
+.bar { display: flex; flex-wrap: wrap; gap: 8px; padding-block: 14px; }
+.b { min-height: 44px; padding: 8px 16px; border-radius: 6px; border: 1.5px solid var(--ink); background: none; font-weight: 600; }
+.b.p { background: var(--ink); color: var(--bg); }
+.b:disabled { opacity: .4; cursor: default; }
+.note { color: var(--dim); font-size: 14px; margin: 0 0 8px; }
+h2 { font-size: 26px; padding: 20px 0 10px; }
+label { display: block; margin-bottom: 6px; }
+.f { width: 100%; min-height: 44px; border: 1.5px solid var(--dim); border-radius: 6px; background: var(--bg); padding: 8px 12px; margin-bottom: 10px; }
+#tie { max-width: 110px; }
+.lock { border: 2px dashed var(--line); border-radius: 8px; padding: 28px 20px; margin-top: 20px; }
+.lock h2 { padding-top: 0; }
+.lock p { margin: 0; }
+.link { border: 0; background: none; padding: 10px 0; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+
+/* Stays on screen above everything, so a failed save can't be missed */
+#toast { position: fixed; inset: auto 16px 16px; max-width: 480px; margin: auto; padding: 14px 16px; border-radius: 6px; background: var(--ink); color: var(--bg); font-weight: 600; z-index: 5; }
+
+/* Games */
+.games { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr)); gap: 22px 28px; }
+.gh { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 7px; font-weight: 600; }
+.gh span:last-child { color: var(--dim); font-weight: 500; white-space: nowrap; }
+.four { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.o { display: flex; align-items: center; gap: 10px; min-height: 54px; padding: 6px 8px; border: 2px solid transparent; border-radius: 6px; background: var(--opt); text-align: left; }
+.o .n { font-size: 25px; }
+.o .chip { flex: none; width: 54px; height: 38px; overflow: hidden; border-radius: 4px; display: grid; place-items: center; color: #fff; font-size: 19px; }
+.o .chip.t { background: none; color: var(--ink); border: 1.5px solid var(--dim); font-size: 16px; }
+.o[aria-pressed=true] { background: var(--flag); color: #10201a; border-color: #10201a; }
+.o[aria-pressed=true] .chip.t { color: #10201a; border-color: #10201a; }
+.o:disabled { cursor: default; }
+.o:disabled:not([aria-pressed=true]) { opacity: .55; }
+.res { margin: 7px 0 0; font-size: 15px; font-weight: 600; }
+.res.x { color: var(--bad); }
+
+/* Who's in */
+.who { border-top: 1px solid var(--line); }
+.who summary { display: flex; justify-content: space-between; gap: 10px; padding: 11px 0; font-weight: 600; cursor: pointer; }
+.who summary b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.who.me summary { background: var(--flag); color: #10201a; padding-inline: 8px; }
+.row { display: flex; justify-content: space-between; gap: 10px; padding: 9px 0 9px 14px; border-top: 1px solid var(--line); }
+.row b { font-weight: 600; text-align: right; }
+.row b.hid { color: var(--dim); font-weight: 500; }
+
+/* Login page */
+.login-form { max-width: 420px; margin: auto; padding: 8px 16px; }
+.login-form .b { width: 100%; }
+.message { color: var(--bad); font-weight: 600; }

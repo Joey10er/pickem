@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NFL pick'em league</title>
+<meta name="claude:search" content="A clickable prototype of an NFL pick'em league site. Home shows a player's record, rank and splits for favorites, underdogs, overs and unders. In Picks a player taps one of four options per game, plus a tiebreaker game and total of their choice. League shows standings and any player's picks. A button simulates the week to show grading. Also known as a football pool or picks sheet.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0c1711);--ink:light-dark(#10201a,#eef5ef);--dim:light-dark(#53635b,#a3b5aa);--line:light-dark(#d3dcd6,#2b3d33);--opt:light-dark(#f1f4f1,#17261d);--turf:#14713d;--turf2:#0f6034;--flag:#ffd426;--bad:light-dark(#b3261e,#ff9a90);--ok:light-dark(#0f6034,#7fdca3)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip;padding-bottom:84px}
+h1,h2,h3,.n{font-family:"Barlow Condensed","Arial Narrow",sans-serif;font-weight:700;line-height:1.05;margin:0}
+.w{max-width:1080px;margin:auto;padding-inline:16px}
+button,input{font:inherit;color:inherit}button{cursor:pointer}
+:focus-visible{outline:3px solid var(--flag);outline-offset:2px;box-shadow:0 0 0 2px #10201a}
+[hidden]{display:none!important}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+
+<style>
+header{background:var(--turf);color:#fff;padding-top:22px}
+.top{display:flex;justify-content:space-between;align-items:end;gap:12px}
+h1{font-size:clamp(34px,8vw,50px)}
+.top p{margin:4px 0 0}
+.count{font-size:clamp(34px,8vw,50px);white-space:nowrap}
+.field{position:relative;height:118px;margin-top:16px;background:repeating-linear-gradient(90deg,var(--turf) 0 10%,var(--turf2) 10% 20%);border-top:3px solid #fff;overflow:hidden}
+.yd{position:absolute;top:0;bottom:0;width:2px;background:#ffffff8c}
+.yd span{position:absolute;bottom:8px;left:0;transform:translateX(-50%);background:inherit;background:none;font-size:20px;color:#fffd;padding:0 4px}
+.ez{position:absolute;right:0;top:0;bottom:0;width:10%;background:var(--flag)}
+#ball{position:absolute;top:26px;left:0;width:46px;transition:left .45s cubic-bezier(.3,1.3,.5,1);margin-left:-23px;filter:none}
+</style>
+<header><div class="w top"><div><h1 id="h1">Joey</h1><p id="sub">One pick per game. One point each.</p></div><div class="n count" id="count" aria-live="polite">0/15</div></div>
+<div class="field" id="field" aria-hidden="true"><div id="yds"></div><div class="ez"></div>
+<svg id="ball" viewBox="0 0 46 30"><ellipse cx="24" cy="27" rx="17" ry="2.5" fill="#0a3f22"/><path d="M1 14Q12 0 23 0T45 14Q34 27 23 27T1 14Z" fill="#8a4a21"/><path d="M1 14Q12 27 23 27T45 14Q33 21 23 21T1 14Z" fill="#6b3615"/><path d="M8 5.5Q11 13 8 21M38 5.5Q35 13 38 21" stroke="#fff" stroke-width="2.4" fill="none"/><path d="M16 9H30M19 6.5V11.5M23 6.5V11.5M27 6.5V11.5" stroke="#fff" stroke-width="1.8"/></svg></div></header>
+
+<style>
+.bar{display:flex;flex-wrap:wrap;gap:8px;padding-block:14px}
+.b{min-height:44px;padding:8px 16px;border-radius:6px;border:1.5px solid var(--ink);background:none;font-weight:600}
+.b.p{background:var(--ink);color:var(--bg)}.b:disabled{opacity:.4;cursor:default}
+.note{color:var(--dim);font-size:14px;margin:0 0 8px}
+h2{font-size:26px;padding:20px 0 10px}
+.games{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,400px),1fr));gap:22px 28px}
+.gh{display:flex;justify-content:space-between;gap:8px;margin-bottom:7px;font-weight:600}
+.gh span:last-child{color:var(--dim);font-weight:500;white-space:nowrap}
+.four{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.o{display:flex;align-items:center;gap:10px;min-height:54px;padding:6px 8px;border:2px solid transparent;border-radius:6px;background:var(--opt);text-align:left}
+.o .n{font-size:25px}
+.chip{flex:none;width:54px;height:38px;overflow:hidden;border-radius:4px;display:grid;place-items:center;color:#fff;font-size:19px}
+.chip.t{background:none;color:var(--ink);border:1.5px solid var(--dim);font-size:16px}
+.o[aria-pressed=true]{background:var(--flag);color:#10201a;border-color:#10201a}
+.o[aria-pressed=true] .chip.t{color:#10201a;border-color:#10201a}
+.o small{margin-left:auto;font-weight:600;font-size:13px}
+.o:disabled{cursor:default;opacity:1}
+.o.win:not([aria-pressed=true]){border-color:var(--ok)}
+.res{margin:7px 0 0;font-size:15px;font-weight:600}.res.y{color:var(--ok)}.res.x{color:var(--bad)}
+</style>
+<main class="w">
+<style>
+.seg{display:inline-flex;border:1.5px solid var(--ink);border-radius:6px;overflow:hidden;margin-top:16px}
+.seg button{border:0;background:none;min-height:44px;padding:8px 20px;font-weight:600}.seg [aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.sp{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 24px;padding-block:20px 8px}
+.sp .n{font-size:38px;font-variant-numeric:tabular-nums}.sp div>span{display:flex;justify-content:space-between;font-weight:600}.sp em{font-style:normal;color:var(--dim);font-weight:500}
+.m{height:10px;background:var(--opt);border-radius:3px;overflow:hidden;margin-top:6px}.m i{display:block;height:100%;background:var(--turf)}
+.hr{display:flex;justify-content:space-between;align-items:end;gap:10px}.hr .n{font-size:26px;padding-bottom:10px}
+.row{display:flex;justify-content:space-between;gap:10px;padding:11px 0;border-top:1px solid var(--line)}
+.row b{font-weight:600;text-align:right;white-space:nowrap}.row .y{color:var(--ok)}.row .x{color:var(--bad)}.row span{color:var(--dim)}.row span strong{color:var(--ink);font-weight:600}
+@media(min-width:760px){.sp{grid-template-columns:repeat(4,minmax(0,1fr))}}
+</style>
+<section id="v-home" hidden>
+<div class="seg" id="hs"><button aria-pressed="true" data-v="season">Season</button><button aria-pressed="false" data-v="week">Week 17</button></div>
+<div class="sp" id="sp"></div><p class="note" id="hn"></p>
+<div class="hr"><h2>Week 17</h2><span class="n" id="wr"></span></div><div id="rc"></div>
+</section>
+<section id="v-picks">
+<div class="bar"><button class="b p" id="sim">Play out the week</button><button class="b" id="auto">Fill the rest</button><button class="b" id="copy">Copy my picks</button><button class="b" id="clear">Clear</button></div>
+<p class="note" id="msg" role="status">Lines from VegasInsider, Dec 28. No Thursday games. Tap a pick again to remove it.</p>
+<div id="list"></div>
+<h2>Tiebreaker</h2><p class="note">Choose any game and guess its total points. Closest guess wins a tied week.</p>
+<div class="bar" style="padding-top:4px"><div><label for="tg" style="display:block;margin-bottom:6px">Game</label><select id="tg" class="f" style="max-width:none"></select></div><div><label for="tie" style="display:block;margin-bottom:6px">Total points</label><input id="tie" class="f" inputmode="numeric" maxlength="3" autocomplete="off" placeholder="45"></div></div>
+</section>
+
+<style>
+.lg{display:grid;gap:24px 32px;grid-template-columns:repeat(auto-fill,minmax(min(100%,400px),1fr))}
+.r{display:grid;grid-template-columns:94px 1fr 28px;gap:10px;align-items:center;margin-top:5px}
+.r b{font-weight:600;white-space:nowrap}.t{height:18px;background:var(--opt);border-radius:3px;overflow:hidden}
+.r .t i{display:block;height:100%;background:var(--turf)}.r.me .t i{background:var(--flag)}
+.r span:last-child{text-align:right}
+.lock{border:2px dashed var(--line);border-radius:8px;padding:28px 20px;margin-top:20px}
+.lock h2{padding-top:0}
+</style>
+<style>
+#q,.f{width:100%;max-width:340px;min-height:44px;border:1.5px solid var(--dim);border-radius:6px;background:var(--bg);padding:8px 12px;margin-bottom:10px}.f{max-width:110px}#tb tr{cursor:pointer}#tb button{border:0;background:none;padding:10px 0;font-weight:600;text-align:left;text-decoration:underline;text-decoration-color:var(--dim);text-underline-offset:3px}
+table{width:100%;border-collapse:collapse}th{text-align:right;font-weight:500;color:var(--dim);font-size:14px;padding:6px 8px}
+td{padding:9px 8px;border-top:1px solid var(--line);text-align:right;font-variant-numeric:tabular-nums}
+th:nth-child(2),td:nth-child(2){text-align:left;font-weight:600}td:first-child,th:first-child{width:44px;text-align:left}
+td:last-child{font-weight:600}
+tr.me td{background:var(--flag);color:#10201a}
+</style>
+<section id="v-league" hidden>
+<div id="lm"><div class="seg" id="ls"><button aria-pressed="true" data-v="season">Season</button><button aria-pressed="false" data-v="week">Week 17</button><button aria-pressed="false" data-v="games">By game</button></div>
+<div id="st"><p class="note" style="margin-top:14px">Tap a player to see their picks. The other 44 players are made up.</p>
+<label class="sr" for="q">Find a player</label><input id="q" type="search" placeholder="Find a player" autocomplete="off">
+<table><thead><tr><th>#</th><th>Player</th><th id="c3">Weeks won</th><th>Record</th></tr></thead><tbody id="tb"></tbody></table></div><div id="lg"></div></div>
+<div id="who" hidden></div></section>
+</main>
+
+<style>
+nav{position:fixed;inset:auto 0 0;background:var(--bg);border-top:1.5px solid var(--line);display:flex;justify-content:center;z-index:5}
+nav a{flex:1;max-width:220px;text-align:center;padding:16px 8px;color:var(--dim);text-decoration:none;font-weight:600;border-top:4px solid transparent}
+nav a[aria-current]{color:var(--ink);border-color:var(--turf)}
+</style>
+<nav aria-label="Views"><a href="#home">Home</a><a href="#picks">Picks</a><a href="#league">League</a></nav>
+
+<script>
+{
+const $=i=>document.getElementById(i);
+const T={BAL:['Ravens','#241773'],CIN:['Bengals','#c2370b'],WAS:['Commanders','#5a1414'],JAX:['Jaguars','#00616f'],KC:['Chiefs','#c8102e'],LAC:['Chargers','#0069a8'],LAR:['Rams','#003594'],TB:['Buccaneers','#b00a0a'],MIN:['Vikings','#4f2683'],NYJ:['Jets','#125740'],PIT:['Steelers','#222'],TEN:['Titans','#0c2340'],NYG:['Giants','#0b2265'],DAL:['Cowboys','#003a70'],BUF:['Bills','#00338d'],MIA:['Dolphins','#00737b'],IND:['Colts','#002c5f'],CLE:['Browns','#5c2c0c'],NO:['Saints','#6b5a2e'],ATL:['Falcons','#a71930'],SEA:['Seahawks','#002244'],CAR:['Panthers','#00699b'],LV:['Raiders','#333'],ARI:['Cardinals','#97233f'],DET:['Lions','#0069a3'],CHI:['Bears','#0b162a'],PHI:['Eagles','#004c54'],SF:['49ers','#aa0000'],DEN:['Broncos','#c23c0c'],NE:['Patriots','#002244'],HOU:['Texans','#03202f'],GB:['Packers','#203731']};
+// away, home, home spread, total, day, time
+const G=[['WAS','JAX',-7,45.5,'Saturday, Jan 2','4:30 PM'],['KC','LAC',7.5,43.5,'Saturday, Jan 2','8:00 PM'],['LAR','TB',4.5,40.5,'Sunday, Jan 3','1:00 PM'],['MIN','NYJ',4.5,37.5,'Sunday, Jan 3','1:00 PM'],['PIT','TEN',1.5,37.5,'Sunday, Jan 3','1:00 PM'],['NYG','DAL',-2.5,52.5,'Sunday, Jan 3','1:00 PM'],['BUF','MIA',14.5,46.5,'Sunday, Jan 3','1:00 PM'],['IND','CLE',-4.5,39.5,'Sunday, Jan 3','1:00 PM'],['NO','ATL',3,44.5,'Sunday, Jan 3','1:00 PM'],['SEA','CAR',3.5,45.5,'Sunday, Jan 3','1:00 PM'],['LV','ARI',6,46.5,'Sunday, Jan 3','4:05 PM'],['DET','CHI',-4.5,50.5,'Sunday, Jan 3','4:25 PM'],['PHI','SF',-17.5,44.5,'Sunday, Jan 3','4:25 PM'],['DEN','NE',3,38.5,'Sunday, Jan 3','8:20 PM'],['HOU','GB',-3.5,45.5,'Monday, Jan 4','8:15 PM']];
+const K=['a','h','o','u'],KEY='pickem-w17-v2';
+const sg=x=>(x>0?'+':'')+x;
+const lab=(g,k)=>k=='a'?g[0]+' '+sg(-g[2]):k=='h'?g[1]+' '+sg(g[2]):(k=='o'?'Over ':'Under ')+g[3];
+let S={picks:{},scores:null};
+try{const o=JSON.parse(localStorage.getItem(KEY));if(o&&o.picks)S=o;else{const v=JSON.parse(localStorage.getItem('pickem-w17-v1'));if(v&&v.picks){S.tie=v.tie;for(const i in v.picks)if(i>0)S.picks[i-1]=v.picks[i]}}}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const rng=s=>()=>{s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+const norm=r=>Math.sqrt(-2*Math.log(r()||1e-9))*Math.cos(6.2832*r());
+// 1 = win, 0 = loss, null = push
+const grade=(g,s,k)=>{const d=k=='o'?s[0]+s[1]-g[3]:k=='u'?g[3]-s[0]-s[1]:k=='h'?s[1]+g[2]-s[0]:s[0]-s[1]-g[2];return d==0?null:d>0?1:0};
+const r0=rng(17),F='Mike Dan Chris Nick Alex Ryan Tyler Jake Ben Sam Will Drew Kevin Sean Pete Andy'.split(' '),L='BCDFGHKLMNPRSTVW';
+const WN=[81,79,78,77,77,76,75,75,74,74,73,72,71,71,71,70,70,70,69,69,69,68,68,68,67,67,66,66,65,65,64,64,63,62,62,61,60,59,58,57,56,54,53,51];
+const P=WN.map((w,i)=>{const p=r0()<.4?1:0;return{name:F[i*7%16]+' '+L[(i*5+(i>>4)*3)%16]+'.',b:[w,139-w-p,p],won:r0()<.2?1:0,...(()=>{const tg=Math.floor(r0()*G.length);return{tg,tie:Math.round(G[tg][3]+norm(r0)*7)}})(),picks:G.map(()=>K[Math.floor(r0()*4)])}});
+const tgOf=p=>p.me?S.tg??G.length-1:p.tg,tieOf=p=>p.me?S.tie:p.tie;
+// points away from the real total of the game that player chose; no guess always loses
+const miss=p=>{const t=tieOf(p),z=S.scores[tgOf(p)];return t?Math.abs(t-z[0]-z[1]):999};
+const ME={name:'Joey',me:1,b:[72,67,0],won:0,sp:{f:[21,19,0],d:[16,18,0],o:[19,17,0],u:[16,13,0]}};
+const pk=(p,i)=>p.me?S.picks[i]:p.picks[i],kind=(g,k)=>k=='o'||k=='u'?k:(g[2]<0)==(k=='h')?'f':'d';
+const add=(a,b)=>a.map((x,i)=>x+b[i]),rec=a=>a.join('-');
+// an unmade pick counts as a loss once games are graded
+function week(p){const t=[0,0,0],sp={f:[0,0,0],d:[0,0,0],o:[0,0,0],u:[0,0,0]};if(S.scores)G.forEach((g,i)=>{const k=pk(p,i),w=k?grade(g,S.scores[i],k):0,j=w===null?2:w?0:1;t[j]++;if(k)sp[kind(g,k)][j]++});return{t,sp}}
+const ord=n=>n+(n%100>10&&n%100<14?'th':['th','st','nd','rd'][n%10]||'th');
+let hv='season',lv='season',who=-1;
+function rank(v){const a=[ME,...P].map(p=>{const w=week(p).t;return{p,t:v=='week'?w:add(p.b,w)}});
+ const off=x=>v!='week'||!S.scores?0:miss(x.p);
+ a.sort((x,y)=>y.t[0]-x.t[0]||off(x)-off(y)||(y.p.me||0)-(x.p.me||0));let k='',n;a.forEach((x,i)=>{const c=x.t[0]+'|'+off(x);if(c!=k){n=i+1;k=c}x.r=n});return a}
+const recap=p=>G.map((g,i)=>{const k=pk(p,i),s=S.scores&&S.scores[i],w=s&&k?grade(g,s,k):0;return `<div class="row"><span><strong>${g[0]} at ${g[1]}</strong> ${s?s.join('–'):g[4].slice(0,3)+' '+g[5]}</span><b class="${!s?'':w==1?'y':w===null?'':'x'}">${k?lab(g,k):'No pick'}${s?w==1?', hit':w===null?', push':', miss':''}</b></div>`}).join('');
+function home(){const w=week(ME),z=hv=='week';$('sp').innerHTML=[['f','Favorites'],['d','Underdogs'],['o','Overs'],['u','Unders']].map(([k,n])=>{const t=z?w.sp[k]:add(ME.sp[k],w.sp[k]),d=t[0]+t[1],q=d?Math.round(t[0]/d*100):0;return `<div><div class="n">${rec(t)}</div><span>${n}<em>${d?q+'%':'–'}</em></span><div class="m"><i style="width:${q}%"></i></div></div>`}).join('');
+ $('hn').textContent=z?(S.scores?'From simulated scores.':'Fills in once the games are played.'):'Your real record through Week 10'+(S.scores?', plus the simulated Week 17.':'.');
+ $('wr').textContent=S.scores?rec(w.t):Object.keys(S.picks).length+'/'+G.length+' picked';$('rc').innerHTML=recap(ME)}
+
+$('yds').innerHTML=[10,20,30,40,50,40,30,20,10].map((n,i)=>`<div class="yd" style="left:${9*(i+1)}%"><span class="n">${n}</span></div>`).join('');
+let view='home';
+function head(){const n=Object.keys(S.picks).length,z=S.scores;$('ball').style.left=(5+n/G.length*90)+'%';
+ const me=rank('season').find(x=>x.p.me);
+ $('h1').textContent=view=='home'?ME.name:view=='picks'?'Week 17 picks':'League';
+ $('count').textContent=view=='home'?rec(me.t):view=='picks'?(z?rec(week(ME).t):n+'/'+G.length):'';
+ $('sub').textContent=view=='home'?ord(me.r)+' of 45':view=='league'?'45 players, one point per correct pick.':z?'Simulated scores, graded.':n==G.length?"Touchdown. You're all in.":'One pick per game. One point each.';
+ $('field').hidden=view=='league';document.querySelector('header').style.paddingBottom=view=='league'?'20px':0;
+ $('sim').textContent=z?'Back to picking':'Play out the week';$('clear').disabled=$('tie').disabled=$('tg').disabled=!!z;$('auto').disabled=!!z||n==G.length}
+function list(){let day='',h='';G.forEach((g,i)=>{if(g[4]!=day){h+=(day?'</div>':'')+`<h2>${day=g[4]}</h2><div class="games">`}
+ const s=S.scores&&S.scores[i],my=S.picks[i];
+ const o=k=>{const t=k=='a'?g[0]:k=='h'?g[1]:0,v=k=='a'?sg(-g[2]):k=='h'?sg(g[2]):g[3];
+  return `<button class="o ${s&&grade(g,s,k)==1?'win':''}" id="g${i}${k}" data-i="${i}" data-k="${k}" aria-pressed="${my==k}" ${s?'disabled':''} aria-label="${t?T[t][0]+' '+v:(k=='o'?'Over ':'Under ')+v}">${t?`<span class="chip n" style="background:${T[t][1]}">${t}</span>`:`<span class="chip t n">${k=='o'?'Over':'Under'}</span>`}<span class="n">${v}</span>${s&&grade(g,s,k)==1?'<small>Hit</small>':''}</button>`};
+ let res='';if(s){const w=my?grade(g,s,my):0;res=`<p class="res ${my&&w==1?'y':w===null?'':'x'}">${!my?'No pick, no point':w==1?'+1 point':w===null?'Push, no point':'Missed'}</p>`}
+ h+=`<article><div class="gh"><span>${T[g[0]][0]}${s?' '+s[0]:''} at ${T[g[1]][0]}${s?' '+s[1]:''}</span><span>${s?'Final':g[5]+' ET'}</span></div><div class="four">${K.map(o).join('')}</div>${res}</article>`});
+ $('list').innerHTML=h+'</div>'}
+function league(){if(!S.scores){$('lg').innerHTML='<div class="lock"><h2>Hidden until kickoff</h2><p style="margin:0 0 14px">Nobody can see or copy anyone else\'s pick until that game starts.</p><button class="b p" id="sim2">Play out the week to see it</button></div>';$('sim2').onclick=sim;return}
+ $('lg').innerHTML='<p class="note" style="margin-top:14px">Sample picks from 44 made-up players, plus yours in yellow.</p><div class="lg">'+G.map((g,i)=>{const c=K.map(k=>P.filter(p=>p.picks[i]==k).length+(S.picks[i]==k)),m=Math.max(...c);
+ return `<article><div class="gh"><span>${T[g[0]][0]} at ${T[g[1]][0]}</span><span>${S.scores[i].join('–')}</span></div>${K.map((k,j)=>`<div class="r ${S.picks[i]==k?'me':''}"><b>${lab(g,k)}</b><div class="t"><i style="width:${c[j]/m*100}%"></i></div><span>${c[j]}</span></div>`).join('')}</article>`}).join('')+'</div>'}
+function table(){const g=lv=='games';$('st').hidden=g;$('lg').hidden=!g;const q=$('q').value.trim().toLowerCase(),z=lv=='week';$('c3').textContent=z?'Off by':'Weeks won';
+ const wk=S.scores?rank('week').filter(x=>x.r==1).map(x=>x.p):[];
+ $('tb').innerHTML=rank(lv).filter(x=>x.p.name.toLowerCase().includes(q)).map(x=>`<tr class="${x.p.me?'me':''}" data-p="${x.p.me?-1:P.indexOf(x.p)}"><td>${z&&!S.scores?'–':x.r}</td><td><button>${x.p.name.replace('&','&amp;')}</button></td><td>${z?(S.scores?(miss(x.p)==999?'–':miss(x.p)):'–'):x.p.won+wk.includes(x.p)}</td><td>${rec(x.t)}</td></tr>`).join('')||'<tr><td></td><td>No player by that name</td><td></td><td></td></tr>'}
+function sheet(){const o=who>=0;$('who').hidden=!o;$('lm').hidden=o;if(!o)return;const p=P[who];$('who').innerHTML=`<div class="bar"><button class="b" id="bk">Back to standings</button></div><div class="hr"><h2>${p.name}, Week 17</h2><span class="n">${S.scores?rec(week(p).t):''}</span></div>`+(S.scores?recap(p)+`<div class="row"><span><strong>Tiebreaker</strong> ${G[p.tg][0]} at ${G[p.tg][1]}, off by ${miss(p)}</span><b>${p.tie} points</b></div>`:'<div class="lock"><h2>Hidden until kickoff</h2><p style="margin:0">Each pick shows up once that game starts.</p></div>');$('bk').onclick=()=>{who=-1;sheet()}}
+$('tb').onclick=e=>{const t=e.target.closest('tr');if(!t?.dataset.p)return;if(t.dataset.p<0)location.hash='home';else{who=+t.dataset.p;sheet();scrollTo(0,0)}};
+const seg=(id,f)=>$(id).onclick=e=>{const v=e.target.dataset.v;if(!v)return;$(id).querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b==e.target));f(v)};
+seg('hs',v=>{hv=v;home()});seg('ls',v=>{lv=v;table()});
+$('tie').oninput=e=>{S.tie=e.target.value=e.target.value.replace(/\D/g,'');save()};
+$('tg').innerHTML=G.map((g,i)=>`<option value="${i}">${T[g[0]][0]} at ${T[g[1]][0]}</option>`).join('');
+$('tg').onchange=e=>{S.tg=+e.target.value;save()};
+function all(){$('tg').value=tgOf(ME);$('tie').value=S.tie||'';head();home();list();league();table();sheet()}
+function sim(){if(S.scores)S.scores=null;else{S.scores=G.map(g=>{const m=-g[2]+norm(Math.random)*12,t=Math.max(13,g[3]+norm(Math.random)*10);let h=Math.max(0,Math.round((t+m)/2)),a=Math.max(0,Math.round((t-m)/2));if(h==a)h+=3;return[a,h]})}
+ $('msg').textContent=S.scores?'These scores are made up to show grading. Your picks are kept.':'Lines from VegasInsider, Dec 28. No Thursday games. Tap a pick again to remove it.';save();all()}
+$('sim').onclick=sim;
+$('list').onclick=e=>{const b=e.target.closest('.o');if(!b||S.scores)return;const{i,k}=b.dataset;if(S.picks[i]==k)delete S.picks[i];else S.picks[i]=k;K.forEach(x=>$('g'+i+x).setAttribute('aria-pressed',S.picks[i]==x));save();head();home()};
+$('auto').onclick=()=>{G.forEach((g,i)=>{S.picks[i]=S.picks[i]||K[Math.floor(Math.random()*4)]});save();all()};
+let undo;$('clear').onclick=()=>{if(undo){S.picks=undo;undo=0;$('clear').textContent='Clear'}else if(Object.keys(S.picks).length){undo=S.picks;S.picks={};$('clear').textContent='Undo clear';setTimeout(()=>{undo=0;$('clear').textContent='Clear'},6000)}save();all()};
+$('copy').onclick=async()=>{const t='My Week 17 picks\n'+G.map((g,i)=>`${g[0]} @ ${g[1]}: ${S.picks[i]?lab(g,S.picks[i]):'no pick'}`).join('\n')+(S.tie?`\nTiebreaker: ${G[tgOf(ME)][0]} @ ${G[tgOf(ME)][1]}, ${S.tie} points`:'');try{await navigator.clipboard.writeText(t);$('msg').textContent='Copied. Paste it in the group chat.'}catch(e){$('msg').textContent="Your browser blocked copying."}};
+$('q').oninput=table;
+function route(){const h=location.hash.slice(1);view=['picks','league'].includes(h)?h:'home';who=-1;sheet();['home','picks','league'].forEach(x=>$('v-'+x).hidden=x!=view);document.querySelectorAll('nav a').forEach(a=>a.getAttribute('href')=='#'+view?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));head();scrollTo(0,0)}
+addEventListener('hashchange',route);
+const hot=window.claude?.hot;hot?.snapshot(()=>({S,q:$('q').value}));
+const start=d=>{if(d?.S)S=d.S;if(d?.q)$('q').value=d.q;all();route()};
+hot?.ready?hot.ready(start):start(hot?.data);
+}
+</script></body></html>

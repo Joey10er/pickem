@@ -1,0 +1,36 @@
+# NFL pick'em league
+
+A private pick'em league site: plain HTML, CSS and JavaScript, with Supabase for accounts
+and picks. `SPEC.md` has the rules and the plan, and `SETUP.md` has the setup steps.
+
+## Why you can trust it
+
+The person who runs this site also plays, so the database enforces the rules, not the page.
+They are all in `supabase/schema.sql`, which anyone can read.
+
+- Nobody can see your pick until that game kicks off, including the commissioner. Others see
+  only how many picks you have in.
+- No pick can be added, changed or removed after kickoff, by the database's clock.
+- Lines freeze on Wednesday at 11:59 PM Eastern, and picks open then. A correction needs a reason, and it's logged.
+- Every pick change is logged. Nobody can edit the log through the site.
+
+## The limit
+
+Whoever owns the Supabase project can still open the database directly. They could read
+hidden picks, switch off these rules, or change the log. No code in this repo can prevent
+that. To reduce the risk, make a second trusted player a co-owner of the Supabase project, so
+no one person is the only one looking.
+
+## Run it on your computer
+
+From this folder, run `python3 -m http.server 8000`, then open http://localhost:8000.
+
+## Test the rules
+
+The tests run `schema.sql` in a throwaway database on your computer. You need Node.
+
+```
+cd tests
+npm install
+npm test
+```

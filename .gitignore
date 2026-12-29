@@ -1,0 +1,19 @@
+# Hidden files macOS creates; not part of the website
+.DS_Store
+
+# Temporary files made by the Supabase tool
+supabase/.temp/
+
+# Secrets never belong in this repo
+.env
+
+# Downloaded test tools
+node_modules/
+
+# Settings for Claude Code on this computer
+.claude/
+
+# The league spreadsheet has real names, so it stays out of the public repo
+*.xlsx
+*.xls
+*.csv
