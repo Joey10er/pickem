@@ -77,6 +77,9 @@ Within a minute or two, the coming week's games and lines show up. After that:
 To see how things are going, run `supabase/check-setup.sql`. If a pull has a problem it says so,
 and the last good lines are kept.
 
+## Turning on profile photos
+In the SQL Editor, run all of `supabase/photos.sql` once.
+
 ## Each new season
 Add a row with the Wednesday of week 1:
 

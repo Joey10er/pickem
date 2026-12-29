@@ -30,6 +30,7 @@ export async function newDatabase() {
   `);
   await db.exec(sqlFile("schema.sql"));
   await db.exec(automationSql());
+  await db.exec(sqlFile("photos.sql"));
   return db;
 }
 

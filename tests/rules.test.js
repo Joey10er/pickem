@@ -257,3 +257,18 @@ test("the test week loads, and cleans up after itself", async () => {
   await setKickoff(game, "-1 second");
   await assert.rejects(pick(ann, game), /already kicked off/); // the guards are back on
 });
+
+test("a player can only see, add and change their own photo, and it has to be a small picture", async () => {
+  const image = "data:image/jpeg;base64,/9j/4AAQ";
+  const add = (user, owner, value = image) => asUser(db, user, "insert into photos (user_id, image) values ($1, $2)", [owner, value]);
+  await add(ann, ann);
+  await assert.rejects(add(bob, ann), /row-level security/);
+  for (const bad of ["https://example.com/a.jpg", 'data:image/jpeg;base64,AA"><b>', "data:image/svg+xml;base64,AAAA", image + "A".repeat(200000)]) {
+    await assert.rejects(add(bob, bob, bad), /check constraint/);
+  }
+  assert.equal((await asUser(db, bob, "select * from photos")).length, 0);
+  await asUser(db, boss, "delete from photos");
+  await asUser(db, bob, "update photos set image = $1", [image + "AAAA"]);
+  assert.deepEqual((await asUser(db, ann, "select image from photos")), [{ image }]);
+  await assert.rejects(asUser(db, null, "select * from photos", [], "anon"), /permission denied/);
+});

@@ -1,5 +1,5 @@
 /*
-  Loading the league, and the Picks tab. league.js has the other tabs.
+  Loading the league, and the Picks tab. league.js and account.js have the other tabs.
   The page shows and saves picks, but it doesn't enforce the rules: the database
   does (supabase/schema.sql). If the two disagree, the database wins, and the
   page shows its message and reloads.
@@ -168,11 +168,12 @@ function showHeader() {
       done === games.length ? "Touchdown. You're all in." : "One pick per game. One point each."],
     league: ["League", "", `${standings.season.length} players, one point per correct pick.`],
     log: ["Public log", "", "Every change, for everyone to check."],
+    account: ["Account", "", "Your photo and username."],
   }[view];
   get("title").textContent = title;
   get("count").textContent = count;
   get("sub").textContent = sub;
-  get("field").hidden = view === "league" || view === "log";
+  get("field").hidden = view !== "home" && view !== "picks";
   get("ball").style.left = 5 + (done / games.length) * 90 + "%";
 
   const book = mainBook();

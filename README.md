@@ -33,7 +33,7 @@ From this folder, run `python3 -m http.server 8000`, then open http://localhost:
 ## Publish a change
 
 Browsers keep files for about 10 minutes. When you change a script or `style.css`, raise the
-number in every `?v=3` in `index.html` and `login.html`, so nobody gets a mix of old and new files.
+number in every `?v=4` in `index.html` and `login.html`, so nobody gets a mix of old and new files.
 
 ## Test the rules
 

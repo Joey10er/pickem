@@ -3,7 +3,7 @@
   the database (supabase/automation-and-standings.sql). Nothing is worked out here.
 */
 
-const VIEWS = ["home", "picks", "league", "log"];
+const VIEWS = ["home", "picks", "league", "account", "log"];
 let view = "home";
 let standings = { season: [], week: [], counts: [], totals: [] };
 let homeMode = "season";   // season or week
@@ -45,6 +45,7 @@ function route() {
   }
   showHeader();
   if (view === "log") showLog();
+  if (view === "account") showAccount();
 }
 window.addEventListener("hashchange", () => {
   openPlayer = null;

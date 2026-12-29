@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>NFL pick'em league</title>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
-  <link rel="stylesheet" href="style.css?v=3">
+  <link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
   <header>
@@ -91,15 +91,33 @@
       <div id="pick-log"></div>
     </section>
 
+    <section id="v-account" hidden>
+      <div class="account">
+        <div class="photo">
+          <svg id="silhouette" viewBox="0 0 24 24" role="img" aria-label="No photo yet"><circle cx="12" cy="9" r="4.5"/><path d="M3 24a9 8.5 0 0 1 18 0Z"/></svg>
+          <img id="photo" alt="Your profile photo" hidden>
+        </div>
+        <div class="bar">
+          <button class="b" id="photo-choose" disabled>Upload photo</button>
+          <button class="b" id="photo-remove" hidden>Remove</button>
+        </div>
+        <input type="file" id="photo-file" accept="image/*" hidden>
+        <p class="note" id="photo-note" role="status"></p>
+        <p class="note">Username</p>
+        <h2 id="username"></h2>
+      </div>
+    </section>
+
     <p class="note" style="margin-top:28px"><span id="me"></span> <button class="link" id="log-out">Log out</button></p>
   </main>
-  <nav aria-label="Views"><a href="#home">Home</a><a href="#picks">Picks</a><a href="#league">League</a></nav>
+  <nav aria-label="Views"><a href="#home">Home</a><a href="#picks">Picks</a><a href="#league">League</a><a href="#account">Account</a></nav>
   <p id="toast" role="alert" hidden></p>
 
-  <script src="vendor/supabase.js?v=3"></script>
-  <script src="config.js?v=3"></script>
-  <script src="app.js?v=3"></script>
-  <script src="picks.js?v=3"></script>
-  <script src="league.js?v=3"></script>
+  <script src="vendor/supabase.js?v=4"></script>
+  <script src="config.js?v=4"></script>
+  <script src="app.js?v=4"></script>
+  <script src="picks.js?v=4"></script>
+  <script src="account.js?v=4"></script>
+  <script src="league.js?v=4"></script>
 </body>
 </html>

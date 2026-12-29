@@ -59,6 +59,7 @@ Password resets: accounts have no real email, so the owner resets them by hand, 
 - `tiebreaks`: league, user, week, chosen game, guess, saved at. One per player per week. Same hiding, kickoff and logging rules as picks, using the chosen game's kickoff
 - `season_start`: league, user, W-L-P and weeks won before the site launched, with splits where known
 - `pick_log` and `admin_log`: append-only
+- `photos`: user, a small profile photo. Only its owner can read or change it
 
 Include `league_id` from day one so other groups can start leagues later without a rewrite. Build the screens for one league only for now.
 
