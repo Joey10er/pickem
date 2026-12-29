@@ -21,11 +21,11 @@ revoke all on schema private from public;
 create table public.leagues (
   id uuid primary key default gen_random_uuid(),
   name text not null,
-  -- skip_weekdays: 1 is Monday, 4 is Thursday, 7 is Sunday (US Eastern dates)
+  -- skip_weekdays: days that don't count, if any. 1 is Monday, 7 is Sunday (US Eastern dates)
   -- skip_before_freeze: skip games that kick off before the week's freeze
   -- final_tiebreak: who wins a week tied on wins AND on the tiebreaker (phase 2)
   settings jsonb not null default
-    '{"skip_weekdays": [4], "skip_before_freeze": true, "final_tiebreak": "earliest_saved"}',
+    '{"skip_weekdays": [], "skip_before_freeze": true, "final_tiebreak": "earliest_saved"}',
   created_at timestamptz not null default now()
 );
 
@@ -151,7 +151,7 @@ language sql stable security definer set search_path = '' as $$
   select exists (select 1 from public.games where id = p_game and kickoff <= now());
 $$;
 
--- False for Thursday games and games before the freeze. Uses US Eastern dates,
+-- False for games on a skipped weekday, or before the freeze. Uses US Eastern dates,
 -- because a night game falls on the next day in UTC.
 create function private.game_counts(p_league uuid, p_game bigint) returns boolean
 language sql stable security definer set search_path = '' as $$

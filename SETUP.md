@@ -70,6 +70,7 @@ Within a minute or two, the coming week's games and lines show up. After that:
 
 - Lines update about 48, 12 and 6 hours before the freeze, and for the last time at 2:00 AM
   Eastern on Thursday. They freeze, and picks open, at 2:05 AM.
+- If a week has a Wednesday game, all of that moves to 2:05 AM on Wednesday by itself.
 - Final scores come in from about 3 hours after each kickoff.
 - Kickoff times are checked every hour.
 

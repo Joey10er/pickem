@@ -44,10 +44,8 @@ before(async () => {
 });
 
 // Every test starts with a frozen week and two games that haven't started.
-// Weekday skipping is off, so the results don't depend on today's date.
 let number = 0;
 beforeEach(async () => {
-  await db.exec(`update leagues set settings = settings || '{"skip_weekdays": []}'`);
   number++;
   week = (await one(`insert into weeks (season, number, freeze_at)
     values ($1, 1, clock_timestamp() + interval '1 hour') returning id`, [3000 + number])).id;
@@ -203,8 +201,7 @@ test("a started game's kickoff can't move, which would reopen its picks", async 
   await assert.rejects(db.query("update games set kickoff = now() + interval '1 hour' where id = $1", [game]), /after the game has started/);
 });
 
-test("Thursday games never appear, and Monday night stays in its week", async () => {
-  await db.exec(`update leagues set settings = settings || '{"skip_weekdays": [4]}'`);
+test("every day counts, unless the league skips it or it's before the freeze", async () => {
   const w = (await one("insert into weeks (season, number, freeze_at) values ($1, 3, '2030-01-02 12:00 America/New_York') returning id", [3000 + number])).id;
   for (const [away, kickoff] of [
     ["WED", "2030-01-02 11:00"], // Wednesday, before the freeze
@@ -216,10 +213,13 @@ test("Thursday games never appear, and Monday night stays in its week", async ()
     await db.query("insert into games (week_id, away, home, kickoff, home_spread, total) values ($1, $2, 'DAL', $3::timestamptz, 1, 40)",
       [w, away, kickoff + " America/New_York"]);
   }
-  const shown = await asUser(db, ann, "select away from league_games where week_id = $1 order by kickoff", [w]);
-  assert.deepEqual(shown.map((g) => g.away), ["FRI", "SAT", "MON"]);
+  const shown = async () => (await asUser(db, ann, "select away from league_games where week_id = $1 order by kickoff", [w])).map((g) => g.away);
+  assert.deepEqual(await shown(), ["THU", "FRI", "SAT", "MON"]);
+  await db.exec(`update leagues set settings = settings || '{"skip_weekdays": [4]}'`);
+  assert.deepEqual(await shown(), ["FRI", "SAT", "MON"]);
   const thursday = await one("select id from games where week_id = $1 and away = 'THU'", [w]);
   await assert.rejects(pick(ann, thursday.id), /isn't part of/);
+  await db.exec(`update leagues set settings = settings || '{"skip_weekdays": []}'`);
 });
 
 test("a removed player loses access, and it's logged", async () => {

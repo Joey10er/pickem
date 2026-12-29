@@ -13,7 +13,8 @@ create table public.seasons (
   season int primary key,
   first_wednesday date not null,          -- the Wednesday of week 1
   last_week int not null default 18,      -- raise this to play through the playoffs
-  -- When lines freeze, counted from the start of Wednesday, US Eastern: Thursday at 2:05 AM
+  -- When lines freeze, counted from the start of Wednesday, US Eastern: Thursday at 2:05 AM.
+  -- A game before that moves its week's freeze earlier (private.freeze_for).
   freeze_after interval not null default '26 hours 5 minutes',
   sportsbooks text[] not null default '{draftkings,fanduel}' -- first choice first
 );
@@ -45,21 +46,38 @@ language sql immutable set search_path = '' as $$
   }'::jsonb ->> p_name, p_name);
 $$;
 
+-- When a week should freeze: the usual time (freeze_after), or earlier if a game
+-- comes first, such as a Wednesday game on Thanksgiving or Christmas week. That is
+-- the last 2:05 AM Eastern that leaves at least 6 hours to pick before the kickoff.
+create function private.freeze_for(p_week bigint) returns timestamptz
+language sql stable security definer set search_path = '' as $$
+  select least(
+    s.first_wednesday + (w.number - 1) * 7 + s.freeze_after,
+    (select (min(g.kickoff) at time zone 'America/New_York' - interval '8 hours 5 minutes')::date + interval '2 hours 5 minutes'
+      from public.games g
+      where g.week_id = w.id and g.status = 'scheduled' and g.kickoff > clock_timestamp())
+  ) at time zone 'America/New_York'
+  from public.weeks w join public.seasons s on s.season = w.season
+  where w.id = p_week;
+$$;
+
 -- The next week to freeze. A week runs from Wednesday to Tuesday, US Eastern.
+-- Until a week's games are loaded, this assumes the usual freeze time.
 create function private.next_week(p_now timestamptz)
 returns table (season int, number int, wednesday date, freeze_at timestamptz, sportsbooks text[])
 language sql stable security definer set search_path = '' as $$
-  select s.season, 1 + (d.day - s.first_wednesday) / 7, d.day,
-    (d.day + s.freeze_after) at time zone 'America/New_York', s.sportsbooks
+  select s.season, n.number, n.wednesday, n.freeze_at, s.sportsbooks
   from public.seasons s
   cross join lateral (
-    select day::date from generate_series(s.first_wednesday,
-      s.first_wednesday + (s.last_week - 1) * 7, interval '7 days') as day
-    where (day::date + s.freeze_after) at time zone 'America/New_York' > p_now
-    order by day limit 1
-  ) d
-  where (p_now at time zone 'America/New_York')::date >= s.first_wednesday - 7
-  order by s.season limit 1;
+    select i as number, s.first_wednesday + (i - 1) * 7 as wednesday,
+      coalesce(w.freeze_at,
+        (s.first_wednesday + (i - 1) * 7 + s.freeze_after) at time zone 'America/New_York') as freeze_at
+    from generate_series(1, s.last_week) i
+    left join public.weeks w on w.season = s.season and w.number = i
+  ) n
+  where n.freeze_at > p_now
+    and (p_now at time zone 'America/New_York')::date >= s.first_wednesday - 7
+  order by s.season, n.number limit 1;
 $$;
 
 -- Decides what to pull right now, or nothing. The free plan has 500 credits a
@@ -149,12 +167,13 @@ declare
 begin
   for r in
     select g.id, private.kickoff_of(e) as kickoff,
-      -- 12 hours before the freeze is always the week's Wednesday
-      private.kickoff_of(e) < ((w.freeze_at at time zone 'America/New_York' - interval '12 hours')::date + 7)::timestamp
+      -- The week ends when the next one's Wednesday starts
+      private.kickoff_of(e) < (s.first_wednesday + w.number * 7)::timestamp
         at time zone 'America/New_York' as same_week
     from jsonb_array_elements(p_events) e
     join public.games g on g.odds_api_id = e ->> 'id'
     join public.weeks w on w.id = g.week_id
+    join public.seasons s on s.season = w.season
     where g.status in ('scheduled', 'postponed') and g.kickoff > clock_timestamp()
   loop
     if r.same_week then
@@ -227,6 +246,10 @@ begin
   if v_saved = 0 then
     raise exception 'The reply had no lines for this week.';
   end if;
+
+  -- This comes last, because it can freeze the week right away
+  update public.weeks set freeze_at = greatest(private.freeze_for(v_week), clock_timestamp())
+  where id = v_week and freeze_at <> private.freeze_for(v_week);
 end;
 $$;
 
@@ -457,7 +480,7 @@ create policy "Players read sync status" on public.sync_status for select to aut
 
 revoke all on function public.sync_claim, public.sync_fail, public.sync_save, public.correct_score,
   public.week_table, public.season_table, public.pick_totals,
-  private.team_code, private.next_week, private.sync_due, private.kickoff_of, private.save_schedule,
+  private.team_code, private.freeze_for, private.next_week, private.sync_due, private.kickoff_of, private.save_schedule,
   private.save_lines, private.save_scores, private.guard_score, private.grade, private.week_rows
   from public, anon, authenticated, service_role;
 grant execute on function public.sync_claim, public.sync_fail, public.sync_save to service_role;

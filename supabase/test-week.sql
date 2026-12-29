@@ -1,7 +1,6 @@
 -- A pretend week for trying the site right now. Paste into the SQL Editor and Run.
 -- Picks open immediately. The first game kicks off 10 minutes after you run this,
 -- the second after 20 minutes, and the other two on Sunday and Monday of next week.
--- Don't run it on a Thursday: Thursday games are skipped, so the first two won't show.
 -- To run it again, run remove-test-week.sql first.
 
 begin;
