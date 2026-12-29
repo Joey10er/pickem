@@ -29,6 +29,11 @@ no one person is the only one looking.
 
 From this folder, run `python3 -m http.server 8000`, then open http://localhost:8000.
 
+## Publish a change
+
+Browsers keep files for about 10 minutes. When you change a script or `style.css`, raise the
+number in every `?v=2` in `index.html` and `login.html`, so nobody gets a mix of old and new files.
+
 ## Test the rules
 
 The tests run those two files in a throwaway database on your computer. You need Node.
