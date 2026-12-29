@@ -12,8 +12,8 @@ can read.
 - Nobody can see your pick until that game kicks off, including the commissioner. Others see
   only how many picks you have in.
 - No pick can be added, changed or removed after kickoff, by the database's clock.
-- Lines freeze on Thursday at 2:05 AM Eastern, and picks open then. If a week has an earlier
-  game, both happen earlier. A correction needs a reason, and it's logged.
+- Each game's line freezes, and its picks open, 48 hours before that game's kickoff. A
+  correction needs a reason, and it's logged.
 - Every pick change is logged, and so is every correction. The log is on the site, under
   League. Nobody can edit it there.
 - After each kickoff, anyone can download that game's picks, so there are copies elsewhere.
@@ -33,7 +33,7 @@ From this folder, run `python3 -m http.server 8000`, then open http://localhost:
 ## Publish a change
 
 Browsers keep files for about 10 minutes. When you change a script or `style.css`, raise the
-number in every `?v=2` in `index.html` and `login.html`, so nobody gets a mix of old and new files.
+number in every `?v=3` in `index.html` and `login.html`, so nobody gets a mix of old and new files.
 
 ## Test the rules
 

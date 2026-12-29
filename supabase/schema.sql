@@ -22,10 +22,9 @@ create table public.leagues (
   id uuid primary key default gen_random_uuid(),
   name text not null,
   -- skip_weekdays: days that don't count, if any. 1 is Monday, 7 is Sunday (US Eastern dates)
-  -- skip_before_freeze: skip games that kick off before the week's freeze
   -- final_tiebreak: who wins a week tied on wins AND on the tiebreaker (phase 2)
   settings jsonb not null default
-    '{"skip_weekdays": [], "skip_before_freeze": true, "final_tiebreak": "earliest_saved"}',
+    '{"skip_weekdays": [], "final_tiebreak": "earliest_saved"}',
   created_at timestamptz not null default now()
 );
 
@@ -43,7 +42,7 @@ create table public.weeks (
   id bigint generated always as identity primary key,
   season int not null,
   number int not null check (number between 0 and 22), -- 0 is the test week
-  freeze_at timestamptz not null, -- lines freeze and picks open
+  freeze_at timestamptz not null, -- when its first game freezes, kept up to date by a trigger
   status text not null default 'open' check (status in ('open', 'final')),
   unique (season, number)
 );
@@ -54,6 +53,7 @@ create table public.games (
   away text not null,
   home text not null,
   kickoff timestamptz not null,
+  freeze_at timestamptz not null, -- its line freezes and its picks open. Filled in by a trigger
   home_spread numeric(4,1) check (home_spread * 2 = trunc(home_spread * 2)),
   total numeric(4,1) check (total > 0 and total * 2 = trunc(total * 2)),
   sportsbook text, -- where this line came from
@@ -151,20 +151,25 @@ language sql stable security definer set search_path = '' as $$
   select exists (select 1 from public.games where id = p_game and kickoff <= now());
 $$;
 
--- False for games on a skipped weekday, or before the freeze. Uses US Eastern dates,
+-- False for games on a skipped weekday. Uses US Eastern dates,
 -- because a night game falls on the next day in UTC.
 create function private.game_counts(p_league uuid, p_game bigint) returns boolean
 language sql stable security definer set search_path = '' as $$
   select exists (
     select 1
     from public.games g
-    join public.weeks w on w.id = g.week_id
     join public.leagues l on l.id = p_league
     where g.id = p_game
       and not l.settings -> 'skip_weekdays'
         @> to_jsonb(extract(isodow from g.kickoff at time zone 'America/New_York')::int)
-      and not ((l.settings ->> 'skip_before_freeze')::boolean and g.kickoff < w.freeze_at)
   );
+$$;
+
+-- When a game's line freezes and its picks open: 48 hours before kickoff, or right
+-- away if that has passed. To change how long players get, change it here.
+create function private.freeze_for(p_kickoff timestamptz) returns timestamptz
+language sql volatile set search_path = '' as $$
+  select greatest(p_kickoff - interval '48 hours', clock_timestamp());
 $$;
 
 create function private.write_admin_log(p_league uuid, p_action text, p_details text, p_reason text)
@@ -183,9 +188,7 @@ language plpgsql security definer set search_path = '' as $$
 declare
   g record;
 begin
-  select games.kickoff, games.status, weeks.freeze_at into g
-  from public.games join public.weeks on weeks.id = games.week_id
-  where games.id = p_game;
+  select kickoff, status, freeze_at into g from public.games where id = p_game;
 
   if not found or not private.game_counts(p_league, p_game) then
     raise exception 'That game isn''t part of this league''s picks.';
@@ -194,7 +197,7 @@ begin
     raise exception 'That game has already kicked off.';
   end if;
   if clock_timestamp() < g.freeze_at then
-    raise exception 'Picks aren''t open yet.';
+    raise exception 'Picks for that game aren''t open yet.';
   end if;
   if g.status <> 'scheduled' then
     raise exception 'That game isn''t open for picks.';
@@ -289,7 +292,7 @@ create trigger log_tiebreak after insert or update or delete on public.tiebreaks
   for each row execute function private.log_pick();
 
 
--- ---------- Rule 3: lines freeze ----------
+-- ---------- Rule 3: each line freezes 48 hours before its kickoff ----------
 
 -- correct_line passes its reason to this trigger through the 'pickem.reason'
 -- setting. The API has no way to set it any other way.
@@ -302,20 +305,20 @@ declare
   v_line_changed boolean;
 begin
   if tg_op = 'INSERT' then
-    select clock_timestamp() >= freeze_at into v_frozen from public.weeks where id = new.week_id;
-    if v_frozen then
+    new.freeze_at := coalesce(new.freeze_at, private.freeze_for(new.kickoff));
+    if clock_timestamp() >= new.freeze_at then
       perform private.write_admin_log(null, 'game added after the freeze',
         format('%s at %s: spread %s, total %s', new.away, new.home, new.home_spread, new.total), v_reason);
     end if;
     return new;
   end if;
 
-  select clock_timestamp() >= freeze_at into v_frozen from public.weeks where id = old.week_id;
+  v_frozen := clock_timestamp() >= old.freeze_at;
   v_name := old.away || ' at ' || old.home;
 
   if tg_op = 'DELETE' then
     if v_frozen then
-      raise exception 'A game can''t be deleted after its week freezes.';
+      raise exception 'A game can''t be deleted after it freezes.';
     end if;
     return old;
   end if;
@@ -324,10 +327,20 @@ begin
     raise exception 'A game''s teams and week can''t change after the freeze.';
   end if;
 
+  if v_frozen and new.freeze_at is distinct from old.freeze_at then
+    raise exception 'This game is already frozen.';
+  end if;
+
   v_line_changed := (new.home_spread, new.total, new.sportsbook)
     is distinct from (old.home_spread, old.total, old.sportsbook);
   if v_line_changed and v_frozen and v_reason is null then
-    raise exception 'Lines are frozen. Use correct_line, which needs a reason.';
+    -- If there was no line at the freeze, the first one to arrive counts, so the
+    -- game can still be picked. Everyone can see that it came late.
+    if old.home_spread is not null or old.total is not null then
+      raise exception 'Lines are frozen. Use correct_line, which needs a reason.';
+    end if;
+    perform private.write_admin_log(null, 'line added after the freeze',
+      format('%s: spread %s, total %s', v_name, new.home_spread, new.total), null);
   end if;
   if v_line_changed and v_reason is not null then
     perform private.write_admin_log(null, 'line corrected',
@@ -339,6 +352,9 @@ begin
   if new.kickoff <> old.kickoff then
     if clock_timestamp() >= old.kickoff then
       raise exception 'Kickoff can''t change after the game has started.';
+    end if;
+    if not v_frozen and new.freeze_at = old.freeze_at then
+      new.freeze_at := private.freeze_for(new.kickoff);
     end if;
     if v_frozen then
       perform private.write_admin_log(null, 'kickoff changed',
@@ -364,19 +380,19 @@ $$;
 create trigger guard_game before insert or update or delete on public.games
   for each row execute function private.guard_game();
 
--- Without this, moving the freeze time would unfreeze the lines
-create function private.guard_week() returns trigger
+-- A week opens when its first game does
+create function private.open_week() returns trigger
 language plpgsql security definer set search_path = '' as $$
 begin
-  if clock_timestamp() >= old.freeze_at and (new.season, new.number, new.freeze_at)
-      is distinct from (old.season, old.number, old.freeze_at) then
-    raise exception 'This week is already frozen.';
-  end if;
-  return new;
+  update public.weeks w set freeze_at = f.first
+  from (select min(freeze_at) as first from public.games
+    where week_id = new.week_id and status <> 'postponed') f
+  where w.id = new.week_id and w.freeze_at <> f.first;
+  return null;
 end;
 $$;
-create trigger guard_week before update on public.weeks
-  for each row execute function private.guard_week();
+create trigger open_week after insert or update on public.games
+  for each row execute function private.open_week();
 
 
 -- ---------- Rule 5: what the commissioner can do ----------

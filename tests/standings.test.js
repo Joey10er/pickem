@@ -36,8 +36,8 @@ async function week(number, games, picks, guesses = {}) {
   await unguarded(async () => {
     for (const [i, g] of games.entries()) {
       const [a, h, spread, total] = g === "open" ? [null, null, -3, 40] : g;
-      ids.push((await one(`insert into games (week_id, away, home, kickoff, away_score, home_score, home_spread, total, status)
-        values ($1, $2, 'DAL', now() - interval '5 hours', $3, $4, $5, $6, $7) returning id`,
+      ids.push((await one(`insert into games (week_id, away, home, kickoff, freeze_at, away_score, home_score, home_spread, total, status)
+        values ($1, $2, 'DAL', now() - interval '5 hours', now() - interval '53 hours', $3, $4, $5, $6, $7) returning id`,
         [w, "T" + i, a, h, spread, total, g === "open" ? "scheduled" : "final"])).id);
     }
     for (const [name, choices] of Object.entries(picks)) {
@@ -161,115 +161,81 @@ const book = (key, home, spread, total) => ({
 });
 const save = (task, reply) => asUser(db, null, "select sync_save($1, $2)", [task, reply], "service_role");
 
-// The coming Wednesday, as the database sees it, plus some days and hours (Eastern)
-async function useThisWeek() {
-  await db.exec(`update seasons set first_wednesday = (
-    select d::date from generate_series(current_date - 13, current_date, interval '1 day') d
-    where extract(isodow from d) = 3 order by d limit 1)`);
-  return async (days, time) => (await one(`select to_char(((wednesday + $1::int) + $2::time) at time zone 'America/New_York' at time zone 'UTC',
-    'YYYY-MM-DD"T"HH24:MI:SS"Z"') as t from private.next_week(clock_timestamp())`, [days, time])).t;
+// Starts week 1 two days from now, whatever day that is, so its games are ahead and
+// not frozen. at(4, "13:00") is 1 PM Eastern, 4 days into that week.
+async function useNextWeek() {
+  await db.exec("update seasons set first_wednesday = (now() at time zone 'America/New_York')::date + 2");
+  return async (days, time) => (await one(`select to_char(((first_wednesday + $1::int) + $2::time) at time zone 'America/New_York' at time zone 'UTC',
+    'YYYY-MM-DD"T"HH24:MI:SS"Z"') as t from seasons`, [days, time])).t;
 }
+const lineOf = async (id) => (await one("select home_spread::float as s from games where odds_api_id = $1", [id])).s;
 
-test("a lines pull loads the right games, sportsbook and freeze time", async () => {
-  const at = await useThisWeek();
+test("a lines pull loads the right games and sportsbook, and freezes each game 48 hours ahead", async () => {
+  const at = await useNextWeek();
   const events = [
     event("thu", "NYG", "SF", await at(1, "20:15")),
     event("sun", "NYG", "DAL", await at(4, "13:02")), // the API lists the actual kick
     event("mon", "KC", "LAC", await at(5, "20:15")),
-    event("next", "PHI", "SF", await at(8, "20:15")),
+    event("next", "PHI", "SF", await at(8, "20:15")), // too far ahead
   ];
   await save("lines", { events, odds: [
     { ...events[0], bookmakers: [book("draftkings", "SF", -2, 41)] },
     { ...events[1], bookmakers: [book("fanduel", "DAL", -4, 50), book("betmgm", "DAL", -9, 60), book("draftkings", "DAL", -3.5, 48.5)] },
     { ...events[2], bookmakers: [book("draftkings", "LAC", null, 44), book("fanduel", "LAC", 7, 43.5)] },
+    { ...events[3], bookmakers: [book("draftkings", "SF", 1, 40)] },
   ] });
   const shown = await asUser(db, players.Ann, `select away, home_spread::float as spread, total::float, sportsbook,
-    to_char(kickoff at time zone 'America/New_York', 'Dy HH24:MI') as at from league_games order by kickoff`);
+    to_char(kickoff at time zone 'America/New_York', 'HH24:MI') as at, kickoff - freeze_at = interval '48 hours' as two_days
+    from league_games order by kickoff`);
   assert.deepEqual(shown, [
-    { away: "NYG", spread: -2, total: 41, sportsbook: "DraftKings", at: "Thu 20:15" },
-    { away: "NYG", spread: -3.5, total: 48.5, sportsbook: "DraftKings", at: "Sun 13:00" },
-    { away: "KC", spread: 7, total: 43.5, sportsbook: "FanDuel", at: "Mon 20:15" },
+    { away: "NYG", spread: -2, total: 41, sportsbook: "DraftKings", at: "20:15", two_days: true },
+    { away: "NYG", spread: -3.5, total: 48.5, sportsbook: "DraftKings", at: "13:00", two_days: true },
+    { away: "KC", spread: 7, total: 43.5, sportsbook: "FanDuel", at: "20:15", two_days: true },
   ]);
-  assert.equal((await one("select to_char(freeze_at at time zone 'America/New_York', 'Dy HH24:MI') as f from weeks")).f, "Thu 02:05");
+  // The week opens with its first game
+  assert.ok((await one("select w.freeze_at = (select min(freeze_at) from games) as ok from weeks w")).ok);
   assert.equal((await one("select last_error from sync_status where task = 'lines'")).last_error, null);
 
-  // The next pull updates the line. An empty reply keeps the old one.
-  await save("lines", { events, odds: [{ ...events[1], bookmakers: [book("draftkings", "DAL", -5, 49)] }] });
+  // The next pull updates the lines. An empty reply keeps the old ones.
+  const move = (id, home, spread) => ({ ...events.find((e) => e.id === id), bookmakers: [book("draftkings", home, spread, 49)] });
+  await save("lines", { events, odds: [move("sun", "DAL", -5)] });
   await assert.rejects(save("lines", { events, odds: [] }), /no lines/);
-  assert.equal((await one("select home_spread::float as s from games where odds_api_id = 'sun'")).s, -5);
+  assert.equal(await lineOf("sun"), -5);
 
-  // Once frozen, a late pull can't change it
-  await db.exec("update weeks set freeze_at = clock_timestamp()");
-  await assert.rejects(save("lines", { events, odds: [{ ...events[1], bookmakers: [book("draftkings", "DAL", -9, 60)] }] }), /no lines/);
-  assert.equal((await one("select home_spread::float as s from games where odds_api_id = 'sun'")).s, -5);
+  // Freezing one game leaves the others moving
+  await db.exec("update games set freeze_at = clock_timestamp() where odds_api_id = 'thu'");
+  await save("lines", { events, odds: [move("thu", "SF", -9), move("sun", "DAL", -6)] });
+  assert.equal(await lineOf("thu"), -2);
+  assert.equal(await lineOf("sun"), -6);
+  const { id } = await one("select id from games where odds_api_id = 'thu'");
+  const pick = (game) => asUser(db, players.Ann, "insert into picks (league_id, user_id, game_id, choice) values ($1, $2, $3, 'h')", [league, players.Ann, game]);
+  await pick(id);
+  await assert.rejects(pick((await one("select id from games where odds_api_id = 'sun'")).id), /aren't open yet/);
+});
+
+test("a game that froze without a line takes the first one that arrives, in the open", async () => {
+  const at = await useNextWeek();
+  const events = [event("a", "NYG", "DAL", await at(4, "13:00"))];
+  const odds = (spread) => [{ ...events[0], bookmakers: [book("draftkings", "DAL", spread, 40)] }];
+  await save("schedule", { events });
+  await db.exec("update games set freeze_at = clock_timestamp()");
+  await save("lines", { events, odds: odds(-3) });
+  await assert.rejects(save("lines", { events, odds: odds(-8) }), /no lines/);
+  assert.equal(await lineOf("a"), -3);
+  assert.equal((await all("select 1 from admin_log where action = 'line added after the freeze'")).length, 1);
 });
 
 test("kickoff changes are saved, and a game that leaves its week is postponed", async () => {
-  const at = await useThisWeek();
-  const events = [event("a", "NYG", "DAL", await at(4, "13:00")), event("b", "KC", "LAC", await at(4, "13:00"))];
-  await save("lines", { events, odds: events.map((e) => ({ ...e, bookmakers: [book("draftkings", e.id === "a" ? "DAL" : "LAC", 3, 40)] })) });
-  await save("schedule", { events: [event("a", "NYG", "DAL", await at(4, "16:25")), event("b", "KC", "LAC", await at(7, "13:00"))] });
-  const rows = await all("select status, to_char(kickoff at time zone 'America/New_York', 'HH24:MI') as at from games order by odds_api_id");
-  assert.deepEqual(rows, [{ status: "scheduled", at: "16:25" }, { status: "postponed", at: "13:00" }]);
-});
-
-// Fixed dates, far enough ahead that nothing has started: July 3, 2030 is a Wednesday
-test("the freeze follows the week's first game, so every game can be picked", async () => {
-  const eastern = (time) => new Date(time + "-04:00").toISOString();
-  const pull = async (...times) => {
-    await db.exec("truncate games, weeks cascade; update seasons set first_wednesday = '2030-07-03'");
-    return repull(...times);
-  };
-  const repull = async (...times) => {
-    const events = times.map((time, i) => event("e" + i, ["NYG", "KC", "PHI"][i], ["DAL", "LAC", "SF"][i], eastern(time)));
-    // Stands in for the week being near: next_week ignores weeks more than 7 days away
-    const v = await one(`insert into weeks (season, number, freeze_at) values (2026, 1, '2030-07-04 02:05-04')
-      on conflict (season, number) do update set number = 1 returning id`);
-    await unguarded(async () => {
-      for (const e of events) await db.query(`insert into games (week_id, away, home, kickoff, odds_api_id) values ($1, $2, $3, $4, $5)
-        on conflict (odds_api_id) do update set kickoff = excluded.kickoff`, [v.id, e.away_team, e.home_team, e.commence_time, e.id]);
-    });
-    return (await one("select to_char(private.freeze_for($1) at time zone 'America/New_York', 'Dy HH24:MI') as f", [v.id])).f;
-  };
-  assert.equal(await pull("2030-07-04T20:15", "2030-07-07T13:00"), "Thu 02:05"); // a normal week
-  assert.equal(await pull("2030-07-04T12:30", "2030-07-04T20:15"), "Thu 02:05"); // Thanksgiving
-  assert.equal(await pull("2030-07-05T15:00", "2030-07-07T09:30"), "Thu 02:05"); // Christmas Friday, London Sunday
-  assert.equal(await pull("2030-07-06T16:30"), "Thu 02:05");                     // nothing until Saturday
-  assert.equal(await pull("2030-07-03T20:00", "2030-07-04T12:30"), "Wed 02:05"); // a Wednesday game
-  assert.equal(await repull("2030-07-04T20:00", "2030-07-04T12:30"), "Thu 02:05"); // it moved to Thursday
-  assert.equal(await pull("2030-07-04T07:00"), "Wed 02:05");                     // too early to leave 6 hours
-});
-
-test("a pull moves the freeze for a Wednesday game, then goes on to the next week", async () => {
-  // Start the week two days from now, whatever day that is, so the game is always ahead
-  await db.exec("update seasons set first_wednesday = (now() at time zone 'America/New_York')::date + 2");
-  const at = async (days, time) => (await one(`select to_char(((first_wednesday + $1::int) + $2::time) at time zone 'America/New_York' at time zone 'UTC',
-    'YYYY-MM-DD"T"HH24:MI:SS"Z"') as t from seasons`, [days, time])).t;
-  const events = [event("wed", "NYG", "DAL", await at(0, "20:00")), event("sun", "KC", "LAC", await at(4, "13:00"))];
-  const odds = [{ ...events[0], bookmakers: [book("draftkings", "DAL", -3, 44)] }, { ...events[1], bookmakers: [book("draftkings", "LAC", 2, 41)] }];
-  await save("lines", { events, odds });
-  const freeze = () => one(`select w.freeze_at = (s.first_wednesday + time '02:05') at time zone 'America/New_York' as ok,
-    w.freeze_at from weeks w join seasons s using (season)`);
-  assert.equal((await freeze()).ok, true);
-  await save("lines", { events, odds }); // pulling again changes nothing
-  assert.equal((await freeze()).ok, true);
-  assert.equal((await asUser(db, players.Ann, "select * from league_games")).length, 2);
-
-  // The last pull is 5 minutes before the new freeze, and none follow it
-  const { freeze_at } = await freeze();
-  const due = async (minutes) => (await one("select private.sync_due($1::timestamptz + $2 * interval '1 minute') as t", [freeze_at, minutes])).t;
-  await db.query("update sync_status set last_attempt = $1::timestamptz - interval '6 hours', last_success = $1::timestamptz - interval '6 hours' where task = 'lines'", [freeze_at]);
-  assert.equal(await due(-6), null);
-  assert.equal(await due(-5), "lines");
-  await db.query("update sync_status set last_attempt = $1::timestamptz - interval '5 minutes', last_success = $1::timestamptz - interval '5 minutes' where task = 'lines'", [freeze_at]);
-  assert.notEqual(await due(1), "lines");
-  assert.equal((await one("select number from private.next_week($1::timestamptz + interval '1 minute')", [freeze_at])).number, 2);
-
-  // The week still ends on Tuesday night
-  await save("schedule", { events: [{ ...events[1], commence_time: await at(6, "20:15") }] });
-  assert.equal((await one("select status from games where odds_api_id = 'sun'")).status, "scheduled");
-  await save("schedule", { events: [{ ...events[1], commence_time: await at(7, "20:15") }] });
-  assert.equal((await one("select status from games where odds_api_id = 'sun'")).status, "postponed");
+  const at = await useNextWeek();
+  await save("schedule", { events: [event("a", "NYG", "DAL", await at(4, "13:00")), event("b", "KC", "LAC", await at(4, "13:00")), event("c", "PHI", "SF", await at(4, "13:00"))] });
+  await save("schedule", { events: [event("a", "NYG", "DAL", await at(4, "16:25")), event("b", "KC", "LAC", await at(7, "13:00")), event("c", "PHI", "SF", await at(6, "20:15"))] });
+  const rows = await all(`select status, to_char(kickoff at time zone 'America/New_York', 'HH24:MI') as at,
+    kickoff - freeze_at = interval '48 hours' as moved from games order by odds_api_id`);
+  assert.deepEqual(rows, [
+    { status: "scheduled", at: "16:25", moved: true },
+    { status: "postponed", at: "13:00", moved: true },
+    { status: "scheduled", at: "20:15", moved: true }, // a Tuesday game still belongs to the week
+  ]);
 });
 
 test("a scores pull finishes only completed games, and never overwrites a final", async () => {
@@ -284,27 +250,46 @@ test("a scores pull finishes only completed games, and never overwrites a final"
   assert.deepEqual(rows, [{ status: "final", a: 17, h: 24 }, { status: "scheduled", a: null, h: null }, { status: "final", a: 7, h: 3 }]);
 });
 
-test("the schedule pulls at the right times, on both sides of daylight saving", async () => {
-  await db.exec("update seasons set first_wednesday = '2026-09-09'");
-  const due = async (time) => (await one("select private.sync_due($1::timestamptz) as t", [time + " America/New_York"])).t;
-  const ran = (time) => db.query("update sync_status set last_attempt = $1::timestamptz, last_success = $1::timestamptz where task = 'lines'", [time + " America/New_York"]);
-  assert.equal(await due("2026-12-29 12:00"), "lines");
-  await ran("2026-12-29 12:00");
-  assert.equal(await due("2026-12-30 14:04"), null);
-  assert.equal(await due("2026-12-30 14:05"), "lines");
-  await ran("2026-12-30 20:05");
-  assert.equal(await due("2026-12-31 01:59"), null);
-  assert.equal(await due("2026-12-31 02:00"), "lines");
-  await ran("2026-12-31 02:00");
-  assert.equal(await due("2026-12-31 02:01"), null);
-  assert.equal(await due("2027-01-02 12:00"), null); // nothing more until next week
-  assert.equal(await due("2027-01-05 12:00"), "lines");
+test("lines are pulled daily and just before each game freezes, in any kind of week", async () => {
+  await db.exec("update seasons set first_wednesday = '2030-12-18'");
+  const w = (await one("insert into weeks (season, number, freeze_at) values (2026, 2, '2030-12-24') returning id")).id;
+  // A Christmas week: Wednesday, Thursday, Friday and Sunday morning
+  const freezes = { WED: "2030-12-23 13:00", THU: "2030-12-24 20:15", FRI: "2030-12-25 15:00", SUN: "2030-12-27 09:30" };
+  for (const [away, kickoff] of Object.entries({ WED: "2030-12-25 13:00", THU: "2030-12-26 20:15", FRI: "2030-12-27 15:00", SUN: "2030-12-29 09:30" })) {
+    await db.query("insert into games (week_id, away, home, kickoff, odds_api_id, home_spread, total) values ($1, $2, 'DAL', $3::timestamptz, $2, 3, 40)",
+      [w, away, kickoff + " America/New_York"]);
+  }
+  await db.exec("update sync_status set last_attempt = '2100-01-01' where task <> 'lines'");
+  const due = async (time, minutes = 0) => (await one("select private.sync_due($1::timestamptz + $2 * interval '1 minute') as t", [time + " America/New_York", minutes])).t;
+  const ran = (time, minutes = 0, columns = ["last_attempt", "last_success"]) => db.query(
+    `update sync_status set ${columns.map((c) => c + " = $1::timestamptz + $2 * interval '1 minute'")} where task = 'lines'`, [time + " America/New_York", minutes]);
+  for (const time of Object.values(freezes)) {
+    await ran(time, -60);
+    assert.equal(await due(time, -6), null, time);
+    assert.equal(await due(time, -5), "lines", time);
+    await ran(time, -5, ["last_attempt"]); // it failed, so try again a minute later
+    assert.equal(await due(time, -4), "lines", time);
+    await ran(time, -4);
+    assert.equal(await due(time, -3), null, time);
+    assert.equal(await due(time, 1), null, time);
+  }
+  await ran("2030-12-25 15:00");
+  assert.equal(await due("2030-12-26 14:59"), null);
+  assert.equal(await due("2030-12-26 15:00"), "lines"); // the daily pull
+  assert.equal(await due("2030-12-28 12:00"), null);    // everything is frozen
+  await unguarded(() => db.exec("update games set home_spread = null, total = null where away = 'SUN'"));
+  assert.equal(await due("2030-12-28 12:00"), "lines"); // unless a game has no line
+  await ran("2030-12-28 12:00", 0, ["last_attempt"]);
+  assert.equal(await due("2030-12-28 14:00"), null);
+});
 
-  const week = async (time) => one("select number, freeze_at = ($2 || ' 02:05 America/New_York')::timestamptz as ok from private.next_week(($1 || ' America/New_York')::timestamptz)", time);
-  assert.deepEqual(await week(["2026-10-27 12:00", "2026-10-29"]), { number: 8, ok: true });
-  assert.deepEqual(await week(["2026-11-03 12:00", "2026-11-05"]), { number: 9, ok: true });
-  assert.deepEqual(await week(["2026-12-31 01:00", "2026-12-31"]), { number: 17, ok: true });
-  assert.equal(await week(["2027-01-07 12:00", "2027-01-13"]), undefined); // the season is over
+test("the schedule is checked hourly, only during the season", async () => {
+  await db.exec("update seasons set first_wednesday = '2026-09-09'");
+  const due = async (time) => (await one("select private.sync_due($1::timestamptz) as t", [time])).t;
+  assert.equal(await due("2026-08-20 12:00Z"), null);
+  assert.equal(await due("2026-09-03 12:00Z"), "schedule");
+  assert.equal(await due("2027-01-10 12:00Z"), "schedule");
+  assert.equal(await due("2027-02-01 12:00Z"), null);
 });
 
 test("only the sync function can save results, and players can't", async () => {

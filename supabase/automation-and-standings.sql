@@ -13,9 +13,6 @@ create table public.seasons (
   season int primary key,
   first_wednesday date not null,          -- the Wednesday of week 1
   last_week int not null default 18,      -- raise this to play through the playoffs
-  -- When lines freeze, counted from the start of Wednesday, US Eastern: Thursday at 2:05 AM.
-  -- A game before that moves its week's freeze earlier (private.freeze_for).
-  freeze_after interval not null default '26 hours 5 minutes',
   sportsbooks text[] not null default '{draftkings,fanduel}' -- first choice first
 );
 insert into public.seasons (season, first_wednesday) values (2026, '2026-09-09');
@@ -46,62 +43,31 @@ language sql immutable set search_path = '' as $$
   }'::jsonb ->> p_name, p_name);
 $$;
 
--- When a week should freeze: the usual time (freeze_after), or earlier if a game
--- comes first, such as a Wednesday game on Thanksgiving or Christmas week. That is
--- the last 2:05 AM Eastern that leaves at least 6 hours to pick before the kickoff.
-create function private.freeze_for(p_week bigint) returns timestamptz
-language sql stable security definer set search_path = '' as $$
-  select least(
-    s.first_wednesday + (w.number - 1) * 7 + s.freeze_after,
-    (select (min(g.kickoff) at time zone 'America/New_York' - interval '8 hours 5 minutes')::date + interval '2 hours 5 minutes'
-      from public.games g
-      where g.week_id = w.id and g.status = 'scheduled' and g.kickoff > clock_timestamp())
-  ) at time zone 'America/New_York'
-  from public.weeks w join public.seasons s on s.season = w.season
-  where w.id = p_week;
-$$;
-
--- The next week to freeze. A week runs from Wednesday to Tuesday, US Eastern.
--- Until a week's games are loaded, this assumes the usual freeze time.
-create function private.next_week(p_now timestamptz)
-returns table (season int, number int, wednesday date, freeze_at timestamptz, sportsbooks text[])
-language sql stable security definer set search_path = '' as $$
-  select s.season, n.number, n.wednesday, n.freeze_at, s.sportsbooks
-  from public.seasons s
-  cross join lateral (
-    select i as number, s.first_wednesday + (i - 1) * 7 as wednesday,
-      coalesce(w.freeze_at,
-        (s.first_wednesday + (i - 1) * 7 + s.freeze_after) at time zone 'America/New_York') as freeze_at
-    from generate_series(1, s.last_week) i
-    left join public.weeks w on w.season = s.season and w.number = i
-  ) n
-  where n.freeze_at > p_now
-    and (p_now at time zone 'America/New_York')::date >= s.first_wednesday - 7
-  order by s.season, n.number limit 1;
-$$;
-
 -- Decides what to pull right now, or nothing. The free plan has 500 credits a
 -- month. Lines and scores cost 2 each, and the schedule is free.
 create function private.sync_due(p_now timestamptz) returns text
 language plpgsql stable security definer set search_path = '' as $$
 declare
-  w record;
   s record;
 begin
-  -- Lines: two days before the freeze, 12 hours before, 6 hours before, then
-  -- 5 minutes before. If one fails, try again in 5 minutes (or 1 near the freeze).
-  select * into w from private.next_week(p_now);
-  if found then
-    select * into s from public.sync_status where task = 'lines';
-    if exists (
-      select 1 from unnest(array['48 hours', '12 hours', '6 hours', '5 minutes']::interval[]) as early
-      where p_now >= w.freeze_at - early
-        and coalesce(s.last_success, '-infinity') < w.freeze_at - early
-    ) and coalesce(s.last_attempt, '-infinity') <= p_now
-        - (case when p_now > w.freeze_at - interval '10 minutes' then interval '50 seconds' else interval '5 minutes' end)
-    then
-      return 'lines';
-    end if;
+  -- Lines: once a day, and 5 minutes before each game freezes. A failed pull is
+  -- tried again every hour, or every minute in those last 5. A game that froze
+  -- without a line is checked every 3 hours.
+  select * into s from public.sync_status where task = 'lines';
+  if exists (
+    select 1 from public.games g
+    where g.status = 'scheduled' and g.odds_api_id is not null and g.kickoff > p_now
+      and case
+        when p_now >= g.freeze_at then g.home_spread is null
+          and coalesce(s.last_attempt, '-infinity') <= p_now - interval '3 hours'
+        when p_now >= g.freeze_at - interval '5 minutes' then
+          coalesce(s.last_success, '-infinity') < g.freeze_at - interval '5 minutes'
+          and coalesce(s.last_attempt, '-infinity') <= p_now - interval '50 seconds'
+        else coalesce(s.last_success, '-infinity') <= p_now - interval '1 day'
+          and coalesce(s.last_attempt, '-infinity') <= p_now - interval '1 hour'
+      end
+  ) then
+    return 'lines';
   end if;
 
   -- Scores: from 3 hours after a kickoff, every 20 minutes at first, then every 3 hours.
@@ -117,11 +83,12 @@ begin
     return 'scores';
   end if;
 
-  -- Schedule: hourly, in case a kickoff moves after the freeze
+  -- Schedule: hourly during the season, to add new games and catch moved kickoffs
   select * into s from public.sync_status where task = 'schedule';
   if coalesce(s.last_attempt, '-infinity') <= p_now - interval '1 hour' and exists (
-    select 1 from public.games g join public.weeks wk on wk.id = g.week_id
-    where g.status = 'scheduled' and g.kickoff > p_now and wk.freeze_at <= p_now
+    select 1 from public.seasons n
+    where (p_now at time zone 'America/New_York')::date
+      between n.first_wednesday - 8 and n.first_wednesday + n.last_week * 7
   ) then
     return 'schedule';
   end if;
@@ -159,15 +126,16 @@ language sql immutable set search_path = '' as $$
   select date_bin('5 minutes', (p_event ->> 'commence_time')::timestamptz, '2000-01-01 00:00Z');
 $$;
 
--- Moves games whose kickoff changed. A game that left its week is postponed.
+-- Adds the games in the next 8 days, and moves games whose kickoff changed. A week
+-- runs from Wednesday to Tuesday, US Eastern. A game that left its week is postponed.
 create function private.save_schedule(p_events jsonb) returns void
 language plpgsql security definer set search_path = '' as $$
 declare
   r record;
+  v_week bigint;
 begin
   for r in
     select g.id, private.kickoff_of(e) as kickoff,
-      -- The week ends when the next one's Wednesday starts
       private.kickoff_of(e) < (s.first_wednesday + w.number * 7)::timestamp
         at time zone 'America/New_York' as same_week
     from jsonb_array_elements(p_events) e
@@ -183,49 +151,53 @@ begin
       update public.games set status = 'postponed' where id = r.id and status <> 'postponed';
     end if;
   end loop;
+
+  for r in
+    select s.season, 1 + (e.day - s.first_wednesday) / 7 as number, e.*
+    from (
+      select x ->> 'id' as id, private.kickoff_of(x) as kickoff,
+        (private.kickoff_of(x) at time zone 'America/New_York')::date as day,
+        private.team_code(x ->> 'away_team') as away, private.team_code(x ->> 'home_team') as home
+      from jsonb_array_elements(p_events) x
+    ) e
+    join public.seasons s on e.day >= s.first_wednesday and e.day < s.first_wednesday + s.last_week * 7
+    where e.kickoff > clock_timestamp() and e.kickoff < clock_timestamp() + interval '8 days'
+      and not exists (select 1 from public.games where odds_api_id = e.id)
+    order by e.kickoff
+  loop
+    insert into public.weeks (season, number, freeze_at)
+    values (r.season, r.number, private.freeze_for(r.kickoff)) on conflict (season, number) do nothing;
+    select id into v_week from public.weeks where season = r.season and number = r.number;
+    insert into public.games as g (week_id, away, home, kickoff, odds_api_id)
+    values (v_week, r.away, r.home, r.kickoff, r.id)
+    on conflict (week_id, away, home) do update
+      set kickoff = excluded.kickoff, odds_api_id = excluded.odds_api_id
+      where g.kickoff > clock_timestamp();
+  end loop;
 end;
 $$;
 
+-- Updates the line of every game that isn't frozen, or that has no line yet
 create function private.save_lines(p_events jsonb, p_odds jsonb) returns void
 language plpgsql security definer set search_path = '' as $$
 declare
-  w record;
   e jsonb;
   book jsonb;
-  v_week bigint;
-  v_kickoff timestamptz;
+  v_books text[];
   v_spread numeric;
   v_total numeric;
   v_saved int := 0;
 begin
-  select * into w from private.next_week(clock_timestamp());
-  if not found then
-    return;
-  end if;
-  insert into public.weeks (season, number, freeze_at) values (w.season, w.number, w.freeze_at)
-  on conflict (season, number) do nothing;
-  select id into v_week from public.weeks
-  where season = w.season and number = w.number and freeze_at > clock_timestamp();
-  if not found then
-    return; -- this week was already frozen by hand
-  end if;
-
   perform private.save_schedule(p_events);
-  for e in select * from jsonb_array_elements(p_events) loop
-    v_kickoff := private.kickoff_of(e);
-    continue when (v_kickoff at time zone 'America/New_York')::date not between w.wednesday and w.wednesday + 6
-      or exists (select 1 from public.games where odds_api_id = e ->> 'id');
-    insert into public.games (week_id, away, home, kickoff, odds_api_id)
-    values (v_week, private.team_code(e ->> 'away_team'), private.team_code(e ->> 'home_team'), v_kickoff, e ->> 'id')
-    on conflict (week_id, away, home) do update
-      set kickoff = excluded.kickoff, odds_api_id = excluded.odds_api_id;
-  end loop;
-
   for e in select * from jsonb_array_elements(p_odds) loop
+    select s.sportsbooks into v_books
+    from public.games g join public.weeks w on w.id = g.week_id join public.seasons s on s.season = w.season
+    where g.odds_api_id = e ->> 'id';
+    continue when not found;
     -- The first sportsbook on the list that has both numbers
     for book in
       select b from jsonb_array_elements(e -> 'bookmakers') b
-      where b ->> 'key' = any (w.sportsbooks) order by array_position(w.sportsbooks, b ->> 'key')
+      where b ->> 'key' = any (v_books) order by array_position(v_books, b ->> 'key')
     loop
       select (o ->> 'point')::numeric into v_spread
       from jsonb_array_elements(book -> 'markets') m, jsonb_array_elements(m -> 'outcomes') o
@@ -235,7 +207,8 @@ begin
       where m ->> 'key' = 'totals' and o ->> 'name' = 'Over';
       if v_spread is not null and v_total is not null then
         update public.games set home_spread = v_spread, total = v_total, sportsbook = book ->> 'title'
-        where odds_api_id = e ->> 'id' and week_id = v_week;
+        where odds_api_id = e ->> 'id' and status = 'scheduled' and kickoff > clock_timestamp()
+          and (freeze_at > clock_timestamp() or (home_spread is null and total is null));
         if found then
           v_saved := v_saved + 1;
         end if;
@@ -244,12 +217,8 @@ begin
     end loop;
   end loop;
   if v_saved = 0 then
-    raise exception 'The reply had no lines for this week.';
+    raise exception 'The reply had no lines for the games that need one.';
   end if;
-
-  -- This comes last, because it can freeze the week right away
-  update public.weeks set freeze_at = greatest(private.freeze_for(v_week), clock_timestamp())
-  where id = v_week and freeze_at <> private.freeze_for(v_week);
 end;
 $$;
 
@@ -480,7 +449,7 @@ create policy "Players read sync status" on public.sync_status for select to aut
 
 revoke all on function public.sync_claim, public.sync_fail, public.sync_save, public.correct_score,
   public.week_table, public.season_table, public.pick_totals,
-  private.team_code, private.freeze_for, private.next_week, private.sync_due, private.kickoff_of, private.save_schedule,
+  private.team_code, private.sync_due, private.kickoff_of, private.save_schedule,
   private.save_lines, private.save_scores, private.guard_score, private.grade, private.week_rows
   from public, anon, authenticated, service_role;
 grant execute on function public.sync_claim, public.sync_fail, public.sync_save to service_role;

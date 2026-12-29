@@ -10,7 +10,7 @@ The owner has a CS degree but builds in the evenings, so keep the code simple, e
 - A correct pick is 1 point. A push is neither a win nor a loss. Records read W-L-P.
 - Season standings rank by wins only. Players with equal wins share a rank.
 - Every game counts, whatever day or time it's played: Thursday, holidays, international games and Monday (changed December 29, 2026; Thursday games used to be skipped).
-- Lines freeze at 2:05 AM Eastern on Thursday, and picks open then (changed from Wednesday noon on December 29, 2026). If a week has an earlier game, such as a Wednesday holiday game, that whole week freezes at the last 2:05 AM that leaves at least 6 hours before its first kickoff. Everyone picks against the same frozen number.
+- Each game's line freezes, and its picks open, 48 hours before that game's kickoff (changed December 29, 2026; it used to be one time for the whole week). Everyone picks against the same frozen number.
 - Each pick closes when that game kicks off. A game with no pick is a loss.
 - One account per player. No shared teams.
 - Every week has exactly one winner: most wins, then the closest tiebreaker guess.
@@ -20,7 +20,7 @@ The owner has a CS degree but builds in the evenings, so keep the code simple, e
 ### Defaults the owner can change
 
 - If two players tie on wins AND are equally close, the one who saved their final tiebreaker first wins the week. Changing the game or the guess resets its time. A player with no guess loses the tiebreaker to anyone who made one. If none of the tied players guessed, the one whose last pick was saved earliest wins.
-- Any game that kicks off before the freeze is skipped. The freeze moves earlier for early games, so this should only happen if a game is added late.
+- If a game has no line when it freezes, the first line to arrive counts, and the public log shows it came late.
 
 Keep these as settings on the league or week row, not scattered through the code.
 
@@ -53,8 +53,8 @@ Password resets: accounts have no real email, so the owner resets them by hand, 
 
 - `leagues`: name, settings
 - `members`: league, user, display name, role (player or commissioner)
-- `weeks`: season, number, freeze time, status
-- `games`: week, away, home, kickoff (timestamptz), home spread, total, scores, status, odds API id
+- `weeks`: season, number, when its first game freezes, status
+- `games`: week, away, home, kickoff (timestamptz), freeze time, home spread, total, scores, status, odds API id
 - `picks`: league, user, game, choice (`a`, `h`, `o`, `u`), unique per league, user and game
 - `tiebreaks`: league, user, week, chosen game, guess, saved at. One per player per week. Same hiding, kickoff and logging rules as picks, using the chosen game's kickoff
 - `season_start`: league, user, W-L-P and weeks won before the site launched, with splits where known
@@ -78,7 +78,7 @@ The Odds API (https://the-odds-api.com), free plan: 500 credits a month. Check i
 - One scheduled Edge Function pulls NFL spreads and totals and saves them. Players' browsers never call the API.
 - Use DraftKings for every line (owner can switch). If it has no line for a game at the freeze, use FanDuel and show that on the game.
 - Show the sportsbook and the freeze time on the Picks page.
-- Pull a few times before the freeze, take the final pull 5 minutes before it (usually Thursday 2:00 AM Eastern) (mind daylight saving), then stop pulling lines for that week.
+- Pull lines once a day, take the final pull 5 minutes before each game freezes, then stop changing that game's line.
 - Work out each game's day and week in America/New_York, not UTC. Late games fall on the next day in UTC.
 - Pull final scores after games end. Retry later rather than polling constantly.
 - If a pull fails, keep the last data and show when it was updated. The commissioner can enter a line or score by hand, and it is logged.
@@ -88,7 +88,7 @@ The Odds API (https://the-odds-api.com), free plan: 500 credits a month. Check i
 
 1. **Accounts and picks.** Schema, security rules, sign-up, login, and the Picks tab saving to the database, using lines entered by hand. Done when two test accounts can pick and neither can see the other's picks before kickoff.
 2. **Grading and standings.** Scores entered by hand, plus the Home and League tabs. Import current season records from the league's Excel file into `season_start`.
-3. **Automation.** Scheduled lines, the weekly freeze, scores.
+3. **Automation.** Scheduled lines, the freeze, scores.
 4. **Fairness screens.** The log page and the CSV download. The database rules themselves are part of phase 1.
 5. **Later, not now.** Super Bowl props, other groups starting leagues. No money handling of any kind.
 

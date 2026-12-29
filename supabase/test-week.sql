@@ -1,6 +1,7 @@
 -- A pretend week for trying the site right now. Paste into the SQL Editor and Run.
--- Picks open immediately. The first game kicks off 10 minutes after you run this,
--- the second after 20 minutes, and the other two on Sunday and Monday of next week.
+-- Picks for the first two games open immediately. The first game kicks off 10 minutes after you run this,
+-- the second after 20 minutes. The other two are on Sunday and Monday of next week,
+-- and open 48 hours before.
 -- To run it again, run remove-test-week.sql first.
 
 begin;
@@ -18,8 +19,5 @@ cross join (values
   ('NO',  'ATL', (date_trunc('week', now() at time zone 'America/New_York') + interval '14 days 20 hours') at time zone 'America/New_York',  3.0, 44.5)
 ) as g (away, home, kickoff, home_spread, total)
 where w.season = 2026 and w.number = 0;
-
--- Freeze now, which opens picks
-update public.weeks set freeze_at = clock_timestamp() where season = 2026 and number = 0;
 
 commit;

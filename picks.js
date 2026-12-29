@@ -25,6 +25,7 @@ const TEAMS = {
 let member;       // the logged-in player's row in the league
 let weeks = [];   // every week that has opened, or the next one if none has
 let week;         // the week on screen
+let currentWeek;  // the week shown unless another is chosen
 let chosenWeek;   // the id of a week picked from the menu on the League tab
 let games = [];
 let results = {}; // final games: game id -> { a: "w", h: "l", o: "p", u: "p" }
@@ -36,13 +37,16 @@ let clockGap = 0; // how far this device's clock is from the database's
 // ---------- Small helpers ----------
 
 const now = () => Date.now() + clockGap;
-const isOpen = () => now() >= Date.parse(week.freeze_at);
+// Each game's line freezes, and its picks open, at its own time
+const opensAt = (game) => game.freeze_at ?? week.freeze_at;
+const isOpen = (game) => now() >= Date.parse(opensAt(game));
 const hasStarted = (game) => now() >= Date.parse(game.kickoff);
-const canPick = (game) => isOpen() && !hasStarted(game) && game.status === "scheduled";
+const canPick = (game) => isOpen(game) && !hasStarted(game) && game.status === "scheduled";
 
 const eastern = (options) => (time) =>
   new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", ...options }).format(new Date(time));
 const dayOf = eastern({ weekday: "long", month: "short", day: "numeric" });
+const shortDay = eastern({ weekday: "short" });
 const timeOf = eastern({ hour: "numeric", minute: "2-digit" });
 
 const signed = (number) => (number > 0 ? "+" : "") + number;
@@ -86,12 +90,16 @@ async function ask(request) {
 
 // ---------- Loading ----------
 
-// Shows the week chosen on the League tab, the newest one that has opened, or the next one
+// Shows the week chosen on the League tab. Otherwise it's the first open week with a
+// game still to come, so a new week opening early doesn't hide Monday night's game.
 async function findWeek() {
   const rows = await ask(db.from("weeks").select("*").order("freeze_at"));
   const opened = rows.filter((w) => Date.parse(w.freeze_at) <= now());
   weeks = opened.length ? opened : rows.slice(0, 1);
-  return weeks.find((w) => w.id === chosenWeek) ?? weeks.at(-1);
+  const ahead = await ask(db.from("games").select("week_id")
+    .eq("status", "scheduled").gt("kickoff", new Date(now()).toISOString()));
+  currentWeek = weeks.find((w) => ahead.some((game) => game.week_id === w.id)) ?? weeks.at(-1);
+  return weeks.find((w) => w.id === chosenWeek) ?? currentWeek;
 }
 
 async function load() {
@@ -136,7 +144,7 @@ function showEmpty(heading, text) {
 // ---------- Showing ----------
 
 let shownState; // which games were open the last time the page was drawn
-const openState = () => isOpen() + ":" + games.filter(canPick).length;
+const openState = () => games.filter(canPick).map((game) => game.id).join();
 
 function showAll() {
   shownState = openState();
@@ -168,13 +176,12 @@ function showHeader() {
   get("ball").style.left = 5 + (done / games.length) * 90 + "%";
 
   const book = mainBook();
-  const freeze = `${dayOf(week.freeze_at)}, ${timeOf(week.freeze_at)} ET`;
   get("lines").textContent =
     (book ? `Lines from ${book}. ` : "") +
-    (isOpen()
-      ? `Frozen ${freeze}. Change any pick until that game kicks off. Tap a pick again to remove it.`
-      : `Lines can still move. They freeze, and picks open, ${freeze}.` +
-        (linesPulled ? ` Last updated ${dayOf(linesPulled)}, ${timeOf(linesPulled)} ET.` : ""));
+    "Each game's line freezes, and its picks open, 48 hours before kickoff. " +
+    "Change any pick until that game kicks off. Tap a pick again to remove it." +
+    (linesPulled && !games.every(isOpen)
+      ? ` Lines that aren't frozen can still move. Last updated ${dayOf(linesPulled)}, ${timeOf(linesPulled)} ET.` : "");
 
   get("auto").disabled = !games.some((game) => canPick(game) && !picks[game.id]);
   get("clear").disabled = !undo && !games.some((game) => canPick(game) && picks[game.id]);
@@ -199,8 +206,10 @@ function optionButton(game, choice) {
     aria-label="${escapeHtml(team ? teamName(team) : word)} ${line}">${chip}<span class="n">${line || "–"}</span>${hit ? "<small>Hit</small>" : ""}</button>`;
 }
 
-function resultLine(game) {
-  if (!hasStarted(game) || game.status === "postponed") return "";
+function statusLine(game) {
+  if (game.status === "postponed") return "";
+  if (!isOpen(game)) return `<p class="res">Picks open ${shortDay(opensAt(game))}, ${timeOf(opensAt(game))} ET</p>`;
+  if (!hasStarted(game)) return "";
   if (!picks[game.id]) return '<p class="res x">No pick, no point</p>';
   return {
     w: '<p class="res y">+1 point</p>', l: '<p class="res x">Missed</p>', p: '<p class="res">Push, no point</p>',
@@ -216,14 +225,15 @@ function showGames() {
       day = dayOf(game.kickoff);
     }
     const label = game.status === "postponed" ? "Postponed"
-      : results[game.id] ? "Final" : hasStarted(game) ? "Closed" : timeOf(game.kickoff) + " ET";
+      : results[game.id] ? "Final" : hasStarted(game) ? "Closed"
+      : timeOf(game.kickoff) + " ET";
     const final = results[game.id];
     const other = game.sportsbook && game.sportsbook !== mainBook() ? ` (${game.sportsbook} line)` : "";
     html += `<article>
       <div class="gh"><span>${escapeHtml(teamName(game.away) + (final ? ` ${game.away_score}` : "") + " at "
         + teamName(game.home) + (final ? ` ${game.home_score}` : ""))}</span><span>${escapeHtml(label + other)}</span></div>
       <div class="four">${CHOICES.map((choice) => optionButton(game, choice)).join("")}</div>
-      ${resultLine(game)}
+      ${statusLine(game)}
     </article>`;
   }
   get("list").innerHTML = html + "</div>";
@@ -231,7 +241,7 @@ function showGames() {
 
 function showTiebreak() {
   const saved = tiebreak && games.find((game) => game.id === tiebreak.game_id);
-  const locked = !isOpen() || (saved && !canPick(saved)) || !games.some(canPick);
+  const locked = (saved && !canPick(saved)) || !games.some(canPick);
 
   // Don't overwrite what someone is in the middle of typing or choosing
   if (locked || !tieUnsaved) {
@@ -245,7 +255,7 @@ function showTiebreak() {
   get("tie-game").disabled = get("tie").disabled = locked;
   get("tie-note").textContent = saved
     ? `Saved: ${matchup(saved)}, ${tiebreak.guess} points.${locked ? " Closed." : ""}`
-    : locked ? (isOpen() ? "Closed. You didn't make a guess." : "") : "Not saved yet. Type a guess to save it.";
+    : locked ? (games.some((game) => !isOpen(game)) ? "You can guess once this week's next game opens." : "Closed. You didn't make a guess.") : "Not saved yet. Type a guess to save it.";
 }
 
 // ---------- Saving ----------

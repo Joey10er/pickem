@@ -20,11 +20,6 @@ async function setKickoff(gameId, wait) {
   await db.exec("alter table games disable trigger user");
   await db.query("update games set kickoff = clock_timestamp() + $2::interval where id = $1", [gameId, wait]);
   await db.exec("alter table games enable trigger user");
-  // The freeze was well before any kickoff, too
-  await db.exec("alter table weeks disable trigger user");
-  await db.query(`update weeks set freeze_at = freeze_at - interval '1 day'
-    where id = (select week_id from games where id = $1)`, [gameId]);
-  await db.exec("alter table weeks enable trigger user");
 }
 
 async function addPlayer(name, role = "player") {
@@ -43,7 +38,8 @@ before(async () => {
   boss = await addPlayer("Boss", "commissioner");
 });
 
-// Every test starts with a frozen week and two games that haven't started.
+// Every test starts with two games that haven't started. Both are less than 48
+// hours away, so they're already frozen and open for picks.
 let number = 0;
 beforeEach(async () => {
   number++;
@@ -53,7 +49,6 @@ beforeEach(async () => {
     values ($1, $2, 'DAL', clock_timestamp() + $3::interval, -3, 45.5) returning id`;
   game = (await one(add, [week, "NYG", "2 hours"])).id;
   laterGame = (await one(add, [week, "PHI", "5 hours"])).id;
-  await db.query("update weeks set freeze_at = clock_timestamp() where id = $1", [week]);
 });
 
 test("a pick is hidden from other players and the commissioner until kickoff", async () => {
@@ -111,8 +106,15 @@ test("picks can't be saved before the freeze", async () => {
   const early = (await one(`insert into weeks (season, number, freeze_at)
     values ($1, 2, clock_timestamp() + interval '1 hour') returning id`, [3000 + number])).id;
   const { id } = await one(`insert into games (week_id, away, home, kickoff, home_spread, total)
-    values ($1, 'KC', 'LV', clock_timestamp() + interval '1 day', 3, 44) returning id`, [early]);
+    values ($1, 'KC', 'LV', clock_timestamp() + interval '49 hours', 3, 44) returning id`, [early]);
   await assert.rejects(pick(ann, id), /aren't open yet/);
+  await assert.rejects(asUser(db, ann, `insert into tiebreaks (league_id, user_id, week_id, game_id, guess)
+    values ($1, $2, $3, $4, 40)`, [league, ann, early, id]), /aren't open yet/);
+
+  // Moving the game to 47 hours away freezes it, and opens it. Its week opens too.
+  await db.query("update games set kickoff = kickoff - interval '2 hours' where id = $1", [id]);
+  await pick(ann, id);
+  assert.ok((await one("select freeze_at <= clock_timestamp() as open from weeks where id = $1", [early])).open);
 });
 
 test("nobody can write a pick for someone else, including the commissioner", async () => {
@@ -177,7 +179,7 @@ test("changing a tiebreaker resets its time, and saving the same one doesn't", a
 
 test("a frozen line can't be changed without a logged reason", async () => {
   await assert.rejects(db.query("update games set home_spread = -7 where id = $1", [game]), /Lines are frozen/);
-  await assert.rejects(db.query("update weeks set freeze_at = now() + interval '1 day' where id = $1", [week]), /already frozen/);
+  await assert.rejects(db.query("update games set freeze_at = now() + interval '1 day' where id = $1", [game]), /already frozen/);
   await assert.rejects(db.query("delete from games where id = $1", [game]), /can't be deleted/);
 
   const correct = (user, reason) =>
@@ -192,6 +194,10 @@ test("a frozen line can't be changed without a logged reason", async () => {
   assert.equal(log[0].reason, "Typed the wrong number");
   assert.equal(log[0].actor, boss);
   await assert.rejects(db.query("update games set home_spread = -9 where id = $1", [game]), /Lines are frozen/);
+
+  // Moving the kickoff after the freeze doesn't unfreeze it
+  await db.query("update games set kickoff = kickoff + interval '4 days' where id = $1", [game]);
+  await assert.rejects(db.query("update games set home_spread = -9 where id = $1", [game]), /Lines are frozen/);
 });
 
 test("a started game's kickoff can't move, which would reopen its picks", async () => {
@@ -201,10 +207,10 @@ test("a started game's kickoff can't move, which would reopen its picks", async 
   await assert.rejects(db.query("update games set kickoff = now() + interval '1 hour' where id = $1", [game]), /after the game has started/);
 });
 
-test("every day counts, unless the league skips it or it's before the freeze", async () => {
+test("every day counts, unless the league skips it", async () => {
   const w = (await one("insert into weeks (season, number, freeze_at) values ($1, 3, '2030-01-02 12:00 America/New_York') returning id", [3000 + number])).id;
   for (const [away, kickoff] of [
-    ["WED", "2030-01-02 11:00"], // Wednesday, before the freeze
+    ["WED", "2030-01-02 11:00"],
     ["THU", "2030-01-03 20:15"], // Thursday night, which is Friday in UTC
     ["FRI", "2030-01-04 15:00"],
     ["SAT", "2030-01-05 16:30"],
@@ -214,9 +220,9 @@ test("every day counts, unless the league skips it or it's before the freeze", a
       [w, away, kickoff + " America/New_York"]);
   }
   const shown = async () => (await asUser(db, ann, "select away from league_games where week_id = $1 order by kickoff", [w])).map((g) => g.away);
-  assert.deepEqual(await shown(), ["THU", "FRI", "SAT", "MON"]);
+  assert.deepEqual(await shown(), ["WED", "THU", "FRI", "SAT", "MON"]);
   await db.exec(`update leagues set settings = settings || '{"skip_weekdays": [4]}'`);
-  assert.deepEqual(await shown(), ["FRI", "SAT", "MON"]);
+  assert.deepEqual(await shown(), ["WED", "FRI", "SAT", "MON"]);
   const thursday = await one("select id from games where week_id = $1 and away = 'THU'", [w]);
   await assert.rejects(pick(ann, thursday.id), /isn't part of/);
   await db.exec(`update leagues set settings = settings || '{"skip_weekdays": []}'`);

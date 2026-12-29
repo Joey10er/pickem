@@ -198,7 +198,7 @@ get("rows").addEventListener("click", (event) => {
 get("search").addEventListener("input", showTable);
 get("week-pick").addEventListener("change", () => {
   chosenWeek = Number(get("week-pick").value);
-  if (chosenWeek === weeks.at(-1).id) chosenWeek = undefined; // keep following the newest week
+  if (chosenWeek === currentWeek.id) chosenWeek = undefined; // move on when the week does
   tieUnsaved = false;
   endUndo();
   refresh();
