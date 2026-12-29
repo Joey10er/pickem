@@ -12,7 +12,7 @@ can read.
 - Nobody can see your pick until that game kicks off, including the commissioner. Others see
   only how many picks you have in.
 - No pick can be added, changed or removed after kickoff, by the database's clock.
-- Lines freeze on Wednesday at 11:59 PM Eastern, and picks open then. A correction needs a reason, and it's logged.
+- Lines freeze on Thursday at 2:05 AM Eastern, and picks open then. A correction needs a reason, and it's logged.
 - Every pick change is logged, and so is every correction. The log is on the site, under
   League. Nobody can edit it there.
 - After each kickoff, anyone can download that game's picks, so there are copies elsewhere.

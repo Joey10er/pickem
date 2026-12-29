@@ -13,7 +13,8 @@ create table public.seasons (
   season int primary key,
   first_wednesday date not null,          -- the Wednesday of week 1
   last_week int not null default 18,      -- raise this to play through the playoffs
-  freeze_time time not null default '23:59', -- on Wednesday, US Eastern
+  -- When lines freeze, counted from the start of Wednesday, US Eastern: Thursday at 2:05 AM
+  freeze_after interval not null default '26 hours 5 minutes',
   sportsbooks text[] not null default '{draftkings,fanduel}' -- first choice first
 );
 insert into public.seasons (season, first_wednesday) values (2026, '2026-09-09');
@@ -49,12 +50,12 @@ create function private.next_week(p_now timestamptz)
 returns table (season int, number int, wednesday date, freeze_at timestamptz, sportsbooks text[])
 language sql stable security definer set search_path = '' as $$
   select s.season, 1 + (d.day - s.first_wednesday) / 7, d.day,
-    (d.day + s.freeze_time) at time zone 'America/New_York', s.sportsbooks
+    (d.day + s.freeze_after) at time zone 'America/New_York', s.sportsbooks
   from public.seasons s
   cross join lateral (
     select day::date from generate_series(s.first_wednesday,
       s.first_wednesday + (s.last_week - 1) * 7, interval '7 days') as day
-    where (day::date + s.freeze_time) at time zone 'America/New_York' > p_now
+    where (day::date + s.freeze_after) at time zone 'America/New_York' > p_now
     order by day limit 1
   ) d
   where (p_now at time zone 'America/New_York')::date >= s.first_wednesday - 7
@@ -70,12 +71,12 @@ declare
   s record;
 begin
   -- Lines: two days before the freeze, 12 hours before, 6 hours before, then
-  -- 2 minutes before. If one fails, try again in 5 minutes (or 1 near the freeze).
+  -- 5 minutes before. If one fails, try again in 5 minutes (or 1 near the freeze).
   select * into w from private.next_week(p_now);
   if found then
     select * into s from public.sync_status where task = 'lines';
     if exists (
-      select 1 from unnest(array['48 hours', '12 hours', '6 hours', '2 minutes']::interval[]) as early
+      select 1 from unnest(array['48 hours', '12 hours', '6 hours', '5 minutes']::interval[]) as early
       where p_now >= w.freeze_at - early
         and coalesce(s.last_success, '-infinity') < w.freeze_at - early
     ) and coalesce(s.last_attempt, '-infinity') <= p_now
@@ -148,7 +149,8 @@ declare
 begin
   for r in
     select g.id, private.kickoff_of(e) as kickoff,
-      private.kickoff_of(e) < ((w.freeze_at at time zone 'America/New_York')::date + 7)::timestamp
+      -- 12 hours before the freeze is always the week's Wednesday
+      private.kickoff_of(e) < ((w.freeze_at at time zone 'America/New_York' - interval '12 hours')::date + 7)::timestamp
         at time zone 'America/New_York' as same_week
     from jsonb_array_elements(p_events) e
     join public.games g on g.odds_api_id = e ->> 'id'

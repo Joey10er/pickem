@@ -68,8 +68,8 @@ delete from auth.users where email = 'test2@pickem.invalid'; -- lowercase
 
 Within a minute or two, the coming week's games and lines show up. After that:
 
-- Lines update about 48, 12 and 6 hours before the freeze, and for the last time at 11:57 PM
-  Eastern on Wednesday. They freeze, and picks open, at 11:59 PM.
+- Lines update about 48, 12 and 6 hours before the freeze, and for the last time at 2:00 AM
+  Eastern on Thursday. They freeze, and picks open, at 2:05 AM.
 - Final scores come in from about 3 hours after each kickoff.
 - Kickoff times are checked every hour.
 

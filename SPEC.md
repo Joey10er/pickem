@@ -10,7 +10,7 @@ The owner has a CS degree but builds in the evenings, so keep the code simple, e
 - A correct pick is 1 point. A push is neither a win nor a loss. Records read W-L-P.
 - Season standings rank by wins only. Players with equal wins share a rank.
 - Thursday games are skipped. Every other game counts, including Saturday and Monday.
-- Lines freeze at 11:59 PM Eastern on Wednesday, and picks open then (changed from noon on December 29, 2026). Everyone picks against the same frozen number.
+- Lines freeze at 2:05 AM Eastern on Thursday, and picks open then (changed from Wednesday noon on December 29, 2026). Everyone picks against the same frozen number.
 - Each pick closes when that game kicks off. A game with no pick is a loss.
 - One account per player. No shared teams.
 - Every week has exactly one winner: most wins, then the closest tiebreaker guess.
@@ -78,7 +78,7 @@ The Odds API (https://the-odds-api.com), free plan: 500 credits a month. Check i
 - One scheduled Edge Function pulls NFL spreads and totals and saves them. Players' browsers never call the API.
 - Use DraftKings for every line (owner can switch). If it has no line for a game at the freeze, use FanDuel and show that on the game.
 - Show the sportsbook and the freeze time on the Picks page.
-- Pull a few times before the freeze, take the final pull at Wednesday 11:59 PM Eastern (mind daylight saving), then stop pulling lines for that week.
+- Pull a few times before the freeze, take the final pull at Thursday 2:00 AM Eastern (mind daylight saving), then stop pulling lines for that week.
 - Filter out Thursday games by kickoff date in America/New_York, not UTC. Late games fall on the next day in UTC.
 - Pull final scores after games end. Retry later rather than polling constantly.
 - If a pull fails, keep the last data and show when it was updated. The commissioner can enter a line or score by hand, and it is logged.
