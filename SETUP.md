@@ -22,6 +22,10 @@ Accounts can then only be made with your invite code.
 
 Never put the code in this repo. The repo is public.
 
+To send someone a link with the code already filled in, add it to the end of the login
+page's address, with `%20` in place of any spaces: `login.html#invite=THE-CODE`. Send it
+privately, because anyone with the link can join.
+
 ## 4. Add the sign-up function
 1. Open [Edge Functions](https://supabase.com/dashboard/project/_/functions) and choose
    **Deploy a new function > Via Editor**.

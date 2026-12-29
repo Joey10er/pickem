@@ -77,6 +77,15 @@
       if (accountsOn) showMessage("");
     });
 
+    // An invite link looks like login.html#invite=THE-CODE. Browsers don't send the
+    // part after # to the web server. Take it out of the address bar once it's used.
+    const invite = new URLSearchParams(window.location.hash.slice(1)).get("invite");
+    if (invite) {
+      get("switch").click();
+      get("invite").value = invite;
+      history.replaceState(null, "", window.location.pathname);
+    }
+
     get("form").addEventListener("submit", async (event) => {
       event.preventDefault();
       const username = get("username").value.trim();
