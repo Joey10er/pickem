@@ -3,3 +3,7 @@
 # It checks the invite code instead.
 [functions.sign-up]
 verify_jwt = false
+
+# The schedule calls this one. It does nothing unless the database says a pull is due.
+[functions.sync]
+verify_jwt = false

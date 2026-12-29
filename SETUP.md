@@ -55,17 +55,44 @@ delete from public.members where display_name = 'Test2';
 delete from auth.users where email = 'test2@pickem.invalid'; -- lowercase
 ```
 
-## Adding a real week
-Until phase 3 does this automatically, copy `supabase/week-17.sql`, change the week, the
-freeze time and the games, and run it before Wednesday at 11:59 PM Eastern. You can edit
-and run it again until the freeze.
+## Turning on automatic lines and scores
+1. Get a free key at [The Odds API](https://the-odds-api.com). It arrives by email.
+2. In [Edge Functions > Secrets](https://supabase.com/dashboard/project/_/functions/secrets), add
+   `ODDS_API_KEY` with the key as its value. Never put it in this repo.
+3. In [Edge Functions](https://supabase.com/dashboard/project/_/functions), deploy a second function
+   the same way as `sign-up`. Name it exactly `sync`, paste in all of
+   `supabase/functions/sync/index.ts`, and turn **Verify JWT** off.
+4. In the SQL Editor, run all of `supabase/automation-and-standings.sql` once. It also deletes
+   the practice weeks and their picks. If you copied this project, first change the web
+   address near the end of the file to your own project's.
 
-## Correcting a frozen line
-This needs a reason, and the whole league can see it in the log. Find the game's id
-in the `games` table, then run this with the new home spread and total:
+Within a minute or two, the coming week's games and lines show up. After that:
+
+- Lines update about 48, 12 and 6 hours before the freeze, and for the last time at 11:57 PM
+  Eastern on Wednesday. They freeze, and picks open, at 11:59 PM.
+- Final scores come in from about 3 hours after each kickoff.
+- Kickoff times are checked every hour.
+
+To see how the pulls are going, run `select * from public.sync_status;`. A problem shows up in
+`last_error`, and the last good lines are kept.
+
+## Each new season
+Add a row with the Wednesday of week 1:
 
 ```sql
-select public.correct_line(12, -3.5, 45.5, 'Typed the wrong number');
+insert into public.seasons (season, first_wednesday) values (2027, '2027-09-08');
+```
+
+To keep playing in the playoffs, raise `last_week` for that season (the wild card round is 19).
+
+## Correcting a line or a score
+On the site, open **League > See the public log**. As commissioner you get a form there. It
+needs a reason, and the whole league can see it.
+
+If a game is called off for good, mark it postponed so the week can finish without it:
+
+```sql
+update public.games set status = 'postponed' where id = 12;
 ```
 
 ## If a player forgets their password

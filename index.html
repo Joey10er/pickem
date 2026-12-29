@@ -16,7 +16,7 @@
       </div>
       <div class="n count" id="count" aria-live="polite"></div>
     </div>
-    <div class="field" aria-hidden="true">
+    <div class="field" id="field" aria-hidden="true">
       <div id="yards"></div><div class="ez"></div>
       <svg id="ball" viewBox="0 0 46 30"><ellipse cx="24" cy="27" rx="17" ry="2.5" fill="#0a3f22"/><path d="M1 14Q12 0 23 0T45 14Q34 27 23 27T1 14Z" fill="#8a4a21"/><path d="M1 14Q12 27 23 27T45 14Q33 21 23 21T1 14Z" fill="#6b3615"/><path d="M8 5.5Q11 13 8 21M38 5.5Q35 13 38 21" stroke="#fff" stroke-width="2.4" fill="none"/><path d="M16 9H30M19 6.5V11.5M23 6.5V11.5M27 6.5V11.5" stroke="#fff" stroke-width="1.8"/></svg>
     </div>
@@ -25,7 +25,14 @@
   <main class="w">
     <div class="lock" id="empty" hidden></div>
 
-    <section id="picks" hidden>
+    <section id="v-home" hidden>
+      <div class="seg" id="home-seg"></div>
+      <div class="splits" id="splits"></div>
+      <div class="hr"><h2 id="recap-title"></h2><span class="n" id="recap-record"></span></div>
+      <div id="recap"></div>
+    </section>
+
+    <section id="v-picks" hidden>
       <div class="bar">
         <button class="b" id="auto">Fill the rest</button>
         <button class="b" id="copy">Copy my picks</button>
@@ -41,19 +48,58 @@
         <div><label for="tie">Total points</label><input class="f" id="tie" inputmode="numeric" maxlength="3" autocomplete="off" placeholder="45"></div>
       </div>
       <p class="note" id="tie-note" role="status"></p>
+    </section>
 
-      <h2>Who's in</h2>
-      <p class="note">Tap a player to see their picks. Each one stays hidden until that game kicks off.</p>
-      <div id="who"></div>
+    <section id="v-league" hidden>
+      <div id="league-main">
+        <div class="bar">
+          <div class="seg" id="league-seg"></div>
+          <select class="f" id="week-pick" aria-label="Week"></select>
+        </div>
+        <div id="standings">
+          <p class="note" id="standings-note"></p>
+          <input class="f" id="search" type="search" placeholder="Find a player" aria-label="Find a player" autocomplete="off">
+          <table><thead><tr><th>#</th><th>Player</th><th id="col-3"></th><th id="col-4"></th></tr></thead><tbody id="rows"></tbody></table>
+        </div>
+        <div id="by-game"></div>
+        <p><a class="link" href="#log">See the public log</a></p>
+      </div>
+      <div id="player" hidden></div>
+    </section>
+
+    <section id="v-log" hidden>
+      <p><a class="link" href="#league">Back to League</a></p>
+      <div id="tools" hidden>
+        <h2>Commissioner</h2>
+        <p class="note">Everything here is logged with your name and reason, and the whole league can see it.</p>
+        <form id="tool-form">
+          <label for="tool-game">Game</label><select class="f" id="tool-game"></select>
+          <label for="tool-kind">What to change</label>
+          <select class="f" id="tool-kind"><option value="score">Final score</option><option value="line">Line</option></select>
+          <div class="bar">
+            <div><label for="tool-1" id="tool-label-1"></label><input class="f short" id="tool-1" type="number" required></div>
+            <div><label for="tool-2" id="tool-label-2"></label><input class="f short" id="tool-2" type="number" required></div>
+          </div>
+          <label for="tool-reason">Reason</label><input class="f" id="tool-reason" required maxlength="200">
+          <button class="b p">Save and log it</button>
+        </form>
+      </div>
+      <h2>Lines, scores and players</h2>
+      <div id="admin-log"></div>
+      <h2 id="pick-log-title"></h2>
+      <p class="note">Changes to a pick show up here once that game kicks off.</p>
+      <div id="pick-log"></div>
     </section>
 
     <p class="note" style="margin-top:28px"><span id="me"></span> <button class="link" id="log-out">Log out</button></p>
   </main>
+  <nav aria-label="Views"><a href="#home">Home</a><a href="#picks">Picks</a><a href="#league">League</a></nav>
   <p id="toast" role="alert" hidden></p>
 
   <script src="vendor/supabase.js"></script>
   <script src="config.js"></script>
   <script src="app.js"></script>
   <script src="picks.js"></script>
+  <script src="league.js"></script>
 </body>
 </html>

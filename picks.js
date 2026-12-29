@@ -1,7 +1,8 @@
 /*
-  The Picks page. It shows and saves picks, but it doesn't enforce the rules:
-  the database does (supabase/schema.sql). If the two disagree, the database
-  wins, and the page shows its message and reloads.
+  Loading the league, and the Picks tab. league.js has the other tabs.
+  The page shows and saves picks, but it doesn't enforce the rules: the database
+  does (supabase/schema.sql). If the two disagree, the database wins, and the
+  page shows its message and reloads.
 */
 
 const get = (id) => document.getElementById(id);
@@ -22,10 +23,14 @@ const TEAMS = {
 };
 
 let member;       // the logged-in player's row in the league
+let weeks = [];   // every week that has opened, or the next one if none has
 let week;         // the week on screen
+let chosenWeek;   // the id of a week picked from the menu on the League tab
 let games = [];
+let results = {}; // final games: game id -> { a: "w", h: "l", o: "p", u: "p" }
 let picks = {};   // my picks: game id -> choice
 let tiebreak;     // my saved tiebreaker, if any
+let linesPulled;  // when the lines were last updated automatically
 let clockGap = 0; // how far this device's clock is from the database's
 
 // ---------- Small helpers ----------
@@ -81,27 +86,36 @@ async function ask(request) {
 
 // ---------- Loading ----------
 
-// Shows the newest week whose picks have opened, or else the next one coming up
+// Shows the week chosen on the League tab, the newest one that has opened, or the next one
 async function findWeek() {
-  const weeks = await ask(db.from("weeks").select("*").order("freeze_at"));
-  return weeks.filter((w) => Date.parse(w.freeze_at) <= now()).pop() ?? weeks[0];
+  const rows = await ask(db.from("weeks").select("*").order("freeze_at"));
+  const opened = rows.filter((w) => Date.parse(w.freeze_at) <= now());
+  weeks = opened.length ? opened : rows.slice(0, 1);
+  return weeks.find((w) => w.id === chosenWeek) ?? weeks.at(-1);
 }
 
 async function load() {
   week = await findWeek();
-  if (!week) return showEmpty("No games yet", "The first week hasn't been added.");
+  if (!week) return showEmpty("No games yet", "This week's games will show up here once the lines are in.");
 
-  const mine = { league_id: member.league_id, user_id: member.user_id };
-  const [gameRows, tieRow, counts] = await Promise.all([
+  const league = member.league_id;
+  const mine = { league_id: league, user_id: member.user_id };
+  const [gameRows, tieRow, resultRows, sync, tables] = await Promise.all([
     ask(db.from("league_games").select("*")
-      .match({ league_id: member.league_id, week_id: week.id }).order("kickoff").order("id")),
+      .match({ league_id: league, week_id: week.id }).order("kickoff").order("id")),
     ask(db.from("tiebreaks").select("*").match({ ...mine, week_id: week.id }).maybeSingle()),
-    ask(db.rpc("pick_counts", { p_league: member.league_id, p_week: week.id })),
+    ask(db.from("option_results").select("*").eq("week_id", week.id)),
+    ask(db.from("sync_status").select("*").eq("task", "lines").maybeSingle()),
+    loadTables(),
   ]);
   if (!gameRows.length) return showEmpty("No games yet", "This week's games haven't been added.");
 
   games = gameRows;
   tiebreak = tieRow;
+  linesPulled = sync?.last_success;
+  standings = tables;
+  results = {};
+  for (const row of resultRows) (results[row.game_id] ??= {})[row.choice] = row.outcome;
   clockGap = Date.parse(games[0].server_time) - Date.now();
   const rows = await ask(
     db.from("picks").select("game_id, choice").match(mine).in("game_id", games.map((g) => g.id))
@@ -109,15 +123,14 @@ async function load() {
   picks = Object.fromEntries(rows.map((row) => [row.game_id, row.choice]));
 
   get("empty").hidden = true;
-  get("picks").hidden = false;
   showAll();
-  showWho(counts);
 }
 
 function showEmpty(heading, text) {
   get("empty").innerHTML = `<h2>${heading}</h2><p>${text}</p>`;
   get("empty").hidden = false;
-  get("picks").hidden = true;
+  games = [];
+  for (const view of VIEWS) get("v-" + view).hidden = true;
 }
 
 // ---------- Showing ----------
@@ -127,30 +140,50 @@ const openState = () => isOpen() + ":" + games.filter(canPick).length;
 
 function showAll() {
   shownState = openState();
-  showHeader();
+  route();
   showGames();
   showTiebreak();
+  showHome();
+  showLeague();
 }
 
+const weekName = (w = week) => (w.number ? `Week ${w.number}` : "Test week");
+
 function showHeader() {
-  const done = Object.keys(picks).length;
-  get("title").textContent = week.number ? `Week ${week.number} picks` : "Test week picks";
-  get("count").textContent = `${done}/${games.length}`;
-  get("sub").textContent = done === games.length
-    ? "Touchdown. You're all in."
-    : "One pick per game. One point each.";
+  const done = games.filter((game) => picks[game.id]).length;
+  const graded = games.some((game) => results[game.id]);
+  const me = standings.season.find((row) => row.user_id === member.user_id);
+  const mine = standings.week.find((row) => row.user_id === member.user_id);
+  const [title, count, sub] = {
+    home: [member.display_name, record(me), `${ordinal(me.place)} of ${standings.season.length}`],
+    picks: [`${weekName()} picks`, graded ? record(mine) : `${done}/${games.length}`,
+      done === games.length ? "Touchdown. You're all in." : "One pick per game. One point each."],
+    league: ["League", "", `${standings.season.length} players, one point per correct pick.`],
+    log: ["Public log", "", "Every change, for everyone to check."],
+  }[view];
+  get("title").textContent = title;
+  get("count").textContent = count;
+  get("sub").textContent = sub;
+  get("field").hidden = view === "league" || view === "log";
   get("ball").style.left = 5 + (done / games.length) * 90 + "%";
 
-  const books = [...new Set(games.map((game) => game.sportsbook).filter(Boolean))].join(" and ");
+  const book = mainBook();
   const freeze = `${dayOf(week.freeze_at)}, ${timeOf(week.freeze_at)} ET`;
   get("lines").textContent =
-    (books ? `Lines from ${books}. ` : "") +
+    (book ? `Lines from ${book}. ` : "") +
     (isOpen()
       ? `Frozen ${freeze}. Change any pick until that game kicks off. Tap a pick again to remove it.`
-      : `Lines can still move. They freeze, and picks open, ${freeze}.`);
+      : `Lines can still move. They freeze, and picks open, ${freeze}.` +
+        (linesPulled ? ` Last updated ${dayOf(linesPulled)}, ${timeOf(linesPulled)} ET.` : ""));
 
   get("auto").disabled = !games.some((game) => canPick(game) && !picks[game.id]);
   get("clear").disabled = !undo && !games.some((game) => canPick(game) && picks[game.id]);
+}
+
+// The sportsbook most games use. Any other one is named on its game.
+function mainBook() {
+  const books = games.map((game) => game.sportsbook).filter(Boolean);
+  return books.sort((a, b) => books.filter((x) => x === b).length - books.filter((x) => x === a).length)[0];
 }
 
 function optionButton(game, choice) {
@@ -160,9 +193,18 @@ function optionButton(game, choice) {
   const chip = team
     ? `<span class="chip n" style="background:${TEAMS[team]?.[1] ?? "#333"}">${escapeHtml(team)}</span>`
     : `<span class="chip t n">${word}</span>`;
-  return `<button class="o" data-game="${game.id}" data-choice="${choice}"
+  const hit = results[game.id]?.[choice] === "w";
+  return `<button class="o ${hit ? "win" : ""}" data-game="${game.id}" data-choice="${choice}"
     aria-pressed="${picks[game.id] === choice}" ${canPick(game) && line !== "" ? "" : "disabled"}
-    aria-label="${escapeHtml(team ? teamName(team) : word)} ${line}">${chip}<span class="n">${line || "–"}</span></button>`;
+    aria-label="${escapeHtml(team ? teamName(team) : word)} ${line}">${chip}<span class="n">${line || "–"}</span>${hit ? "<small>Hit</small>" : ""}</button>`;
+}
+
+function resultLine(game) {
+  if (!hasStarted(game) || game.status === "postponed") return "";
+  if (!picks[game.id]) return '<p class="res x">No pick, no point</p>';
+  return {
+    w: '<p class="res y">+1 point</p>', l: '<p class="res x">Missed</p>', p: '<p class="res">Push, no point</p>',
+  }[results[game.id]?.[picks[game.id]]] ?? "";
 }
 
 function showGames() {
@@ -174,11 +216,14 @@ function showGames() {
       day = dayOf(game.kickoff);
     }
     const label = game.status === "postponed" ? "Postponed"
-      : hasStarted(game) ? "Closed" : timeOf(game.kickoff) + " ET";
+      : results[game.id] ? "Final" : hasStarted(game) ? "Closed" : timeOf(game.kickoff) + " ET";
+    const final = results[game.id];
+    const other = game.sportsbook && game.sportsbook !== mainBook() ? ` (${game.sportsbook} line)` : "";
     html += `<article>
-      <div class="gh"><span>${escapeHtml(matchup(game))}</span><span>${label}</span></div>
+      <div class="gh"><span>${escapeHtml(teamName(game.away) + (final ? ` ${game.away_score}` : "") + " at "
+        + teamName(game.home) + (final ? ` ${game.home_score}` : ""))}</span><span>${escapeHtml(label + other)}</span></div>
       <div class="four">${CHOICES.map((choice) => optionButton(game, choice)).join("")}</div>
-      ${hasStarted(game) && !picks[game.id] ? '<p class="res x">No pick, no point</p>' : ""}
+      ${resultLine(game)}
     </article>`;
   }
   get("list").innerHTML = html + "</div>";
@@ -201,41 +246,6 @@ function showTiebreak() {
   get("tie-note").textContent = saved
     ? `Saved: ${matchup(saved)}, ${tiebreak.guess} points.${locked ? " Closed." : ""}`
     : locked ? (isOpen() ? "Closed. You didn't make a guess." : "") : "Not saved yet. Type a guess to save it.";
-}
-
-// The list of players, with how many picks each has in
-function showWho(counts) {
-  const openNames = new Set([...document.querySelectorAll(".who[open]")].map((el) => el.dataset.user));
-  get("who").replaceChildren(...counts.map((player) => {
-    const el = document.createElement("details");
-    el.className = "who" + (player.user_id === member.user_id ? " me" : "");
-    el.dataset.user = player.user_id;
-    el.innerHTML = `<summary><span>${escapeHtml(player.display_name)}</span><b>${player.picked} of ${games.length} in</b></summary><div></div>`;
-    el.addEventListener("toggle", () => el.open && showPlayer(el));
-    el.open = openNames.has(player.user_id);
-    return el;
-  }));
-}
-
-// One player's picks. The database leaves out the ones that are still hidden.
-async function showPlayer(el) {
-  try {
-    const rows = await ask(
-      db.from("picks").select("game_id, choice")
-        .match({ league_id: member.league_id, user_id: el.dataset.user })
-        .in("game_id", games.map((game) => game.id))
-    );
-    const theirs = Object.fromEntries(rows.map((row) => [row.game_id, row.choice]));
-    const isMe = el.dataset.user === member.user_id;
-    el.lastElementChild.innerHTML = games.map((game) => {
-      const choice = theirs[game.id];
-      const hidden = !choice && !isMe && !hasStarted(game);
-      const text = choice ? pickLabel(game, choice) : hidden ? "Hidden until kickoff" : "No pick";
-      return `<div class="row"><span>${escapeHtml(game.away + " at " + game.home)}</span><b class="${hidden ? "hid" : ""}">${escapeHtml(text)}</b></div>`;
-    }).join("");
-  } catch {
-    toast("Couldn't load those picks. Please try again.");
-  }
 }
 
 // ---------- Saving ----------
@@ -272,7 +282,9 @@ async function refresh() {
 
 async function refreshCounts() {
   if (waiting || !member) return;
-  showWho(await ask(db.rpc("pick_counts", { p_league: member.league_id, p_week: week.id })));
+  standings = await loadTables();
+  showLeague();
+  showHome();
 }
 
 const pickRow = (gameId) => ({
@@ -386,7 +398,7 @@ get("tie-game").addEventListener("change", tieChanged);
 get("copy").addEventListener("click", async () => {
   const saved = tiebreak && games.find((game) => game.id === tiebreak.game_id);
   const text = [
-    `My ${get("title").textContent}`,
+    `My ${weekName()} picks`,
     ...games.map((game) =>
       `${game.away} @ ${game.home}: ${picks[game.id] ? pickLabel(game, picks[game.id]) : "no pick"}`),
     ...(saved ? [`Tiebreaker: ${saved.away} @ ${saved.home}, ${tiebreak.guess} points`] : []),
@@ -432,6 +444,6 @@ async function start() {
 
   // Close games as they kick off, and catch up when someone returns to the tab
   setInterval(() => { if (member && week && openState() !== shownState) refresh(); }, 5000);
+  setInterval(() => { if (!document.hidden && games.some((g) => hasStarted(g) && g.status === "scheduled")) refresh(); }, 300000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
 }
-start();

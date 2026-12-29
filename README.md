@@ -6,13 +6,17 @@ and picks. `SPEC.md` has the rules and the plan, and `SETUP.md` has the setup st
 ## Why you can trust it
 
 The person who runs this site also plays, so the database enforces the rules, not the page.
-They are all in `supabase/schema.sql`, which anyone can read.
+They are in `supabase/schema.sql` and `supabase/automation-and-standings.sql`, which anyone
+can read.
 
 - Nobody can see your pick until that game kicks off, including the commissioner. Others see
   only how many picks you have in.
 - No pick can be added, changed or removed after kickoff, by the database's clock.
 - Lines freeze on Wednesday at 11:59 PM Eastern, and picks open then. A correction needs a reason, and it's logged.
-- Every pick change is logged. Nobody can edit the log through the site.
+- Every pick change is logged, and so is every correction. The log is on the site, under
+  League. Nobody can edit it there.
+- After each kickoff, anyone can download that game's picks, so there are copies elsewhere.
+- The database does the grading, from the picks and the final scores.
 
 ## The limit
 
@@ -27,7 +31,7 @@ From this folder, run `python3 -m http.server 8000`, then open http://localhost:
 
 ## Test the rules
 
-The tests run `schema.sql` in a throwaway database on your computer. You need Node.
+The tests run those two files in a throwaway database on your computer. You need Node.
 
 ```
 cd tests

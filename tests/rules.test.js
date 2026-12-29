@@ -238,23 +238,16 @@ test("players can't promote themselves, and password changes are logged", async 
   assert.ok(await one("select 1 from admin_log where action = 'password changed' and details = 'Ann'"));
 });
 
-test("the week 17 and test week files load, and the test week cleans up", async () => {
-  await db.exec(sqlFile("week-17.sql"));
-  assert.ok((await one("select freeze_at <= now() as open from weeks where season = 2026 and number = 17")).open);
-  await db.exec(`update leagues set settings = settings || '{"skip_weekdays": [4]}'`);
-  const count = async (n) => Number((await one(
-    "select count(*) as n from league_games g join weeks w on w.id = g.week_id where w.season = 2026 and w.number = $1", [n])).n);
-  assert.equal(await count(17), 15);
-
-  await db.exec(`update leagues set settings = settings || '{"skip_weekdays": []}'`);
+test("the test week loads, and cleans up after itself", async () => {
+  const count = async () => Number((await one(
+    "select count(*) as n from league_games g join weeks w on w.id = g.week_id where w.number = 0")).n);
   await db.exec(sqlFile("test-week.sql"));
-  assert.equal(await count(0), 4);
+  assert.equal(await count(), 4);
   const first = await one("select g.id from games g join weeks w on w.id = g.week_id where w.number = 0 order by kickoff limit 1");
   await pick(ann, first.id);
   await setKickoff(first.id, "-1 second");
   await db.exec(sqlFile("remove-test-week.sql"));
-  assert.equal(await count(0), 0);
-  assert.equal(await count(17), 15);
+  assert.equal(await count(), 0);
   await setKickoff(game, "-1 second");
   await assert.rejects(pick(ann, game), /already kicked off/); // the guards are back on
 });

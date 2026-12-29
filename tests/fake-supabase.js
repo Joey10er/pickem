@@ -6,7 +6,11 @@ import { PGlite } from "@electric-sql/pglite";
 
 export const sqlFile = (name) => readFileSync(new URL(`../supabase/${name}`, import.meta.url), "utf8");
 
-export async function newDatabase(schema = sqlFile("schema.sql")) {
+// The last part of this file needs extensions that only Supabase has
+export const automationSql = () =>
+  sqlFile("automation-and-standings.sql").split("-- ---------- Schedule ----------")[0] + "commit;";
+
+export async function newDatabase() {
   const db = await PGlite.create();
   await db.exec(`
     create role anon;
@@ -24,7 +28,8 @@ export async function newDatabase(schema = sqlFile("schema.sql")) {
     alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
     alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
   `);
-  await db.exec(schema);
+  await db.exec(sqlFile("schema.sql"));
+  await db.exec(automationSql());
   return db;
 }
 
