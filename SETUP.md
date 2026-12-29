@@ -73,8 +73,8 @@ Within a minute or two, the coming week's games and lines show up. After that:
 - Final scores come in from about 3 hours after each kickoff.
 - Kickoff times are checked every hour.
 
-To see how the pulls are going, run `select * from public.sync_status;`. A problem shows up in
-`last_error`, and the last good lines are kept.
+To see how things are going, run `supabase/check-setup.sql`. If a pull has a problem it says so,
+and the last good lines are kept.
 
 ## Each new season
 Add a row with the Wednesday of week 1:

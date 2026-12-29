@@ -469,13 +469,13 @@ grant execute on function public.correct_score, public.week_table, public.season
 alter table public.picks disable trigger user;
 alter table public.tiebreaks disable trigger user;
 alter table public.games disable trigger user;
-create temporary table practice on commit drop as
-  select id from public.weeks where number = 0 or (season = 2026 and number = 17);
-delete from public.pick_log where game_id in (select id from public.games where week_id in (select id from practice));
-delete from public.picks where game_id in (select id from public.games where week_id in (select id from practice));
-delete from public.tiebreaks where week_id in (select id from practice);
-delete from public.games where week_id in (select id from practice);
-delete from public.weeks where id in (select id from practice);
+delete from public.pick_log where game_id in (select id from public.games where week_id in
+  (select id from public.weeks where number = 0 or (season = 2026 and number = 17)));
+delete from public.picks where game_id in (select id from public.games where week_id in
+  (select id from public.weeks where number = 0 or (season = 2026 and number = 17)));
+delete from public.tiebreaks where week_id in (select id from public.weeks where number = 0 or (season = 2026 and number = 17));
+delete from public.games where week_id in (select id from public.weeks where number = 0 or (season = 2026 and number = 17));
+delete from public.weeks where number = 0 or (season = 2026 and number = 17);
 alter table public.picks enable trigger user;
 alter table public.tiebreaks enable trigger user;
 alter table public.games enable trigger user;
