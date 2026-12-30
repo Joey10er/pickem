@@ -112,6 +112,7 @@ td:first-child, th:first-child { width: 44px; text-align: left; }
 td:last-child { font-weight: 600; }
 #rows tr { cursor: pointer; }
 #rows button { border: 0; background: none; padding: 10px 0; font-weight: 600; text-align: left; text-decoration: underline; text-decoration-color: var(--dim); text-underline-offset: 3px; }
+.tag { padding: 2px 7px; border: 1.5px solid currentColor; border-radius: 4px; font-size: 13px; }
 tr.me td { background: var(--flag); color: #10201a; }
 .lg { display: grid; gap: 24px 32px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr)); }
 .r { display: grid; grid-template-columns: 94px 1fr 28px; gap: 10px; align-items: center; margin-top: 5px; }

@@ -38,7 +38,7 @@ function showLeagues() {
   get("leagues").innerHTML = memberships.map((row) => {
     const runs = row.role === "commissioner";
     return `<div class="league" data-league="${row.league_id}">
-      <strong>${escapeHtml(row.name)}</strong> <span class="note">${runs ? "You're the commissioner" : "Player"}</span>
+      <strong>${escapeHtml(row.name)}</strong> <span class="note">${runs ? "You're the owner" : `Player. Owner: ${escapeHtml(owners[row.league_id] ?? "none")}`}</span>
       ${runs ? `<br>Code: <b>${codes[row.league_id] ?? "..."}</b>` : ""}
       <div class="bar">
         ${row === member ? '<button class="b" disabled>Viewing now</button>' : '<button class="b" data-do="open">Open</button>'}

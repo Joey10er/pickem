@@ -145,7 +145,7 @@ function showTable() {
   get("rows").innerHTML = rows.map((row) => `
     <tr class="${row.user_id === member.user_id ? "me" : ""}" data-user="${row.user_id}">
       <td>${inWeek && !started ? "–" : row.place}</td>
-      <td><button>${escapeHtml(row.display_name)}</button>${inWeek && row.won ? " (winner)" : ""}</td>
+      <td><button>${escapeHtml(row.display_name)}</button>${row.display_name === owners[member.league_id] ? ' <span class="tag">Owner</span>' : ""}${inWeek && row.won ? " (winner)" : ""}</td>
       <td>${!inWeek ? row.weeks_won : started ? row.miss ?? "–" : ""}</td>
       <td>${inWeek && !started ? `${counts[row.user_id] ?? 0}/${games.length}` : record(row)}</td>
     </tr>`).join("") || "<tr><td></td><td>No player by that name</td><td></td><td></td></tr>";

@@ -25,6 +25,7 @@ const TEAMS = {
 let user;         // the logged-in account
 let profile;      // its username, and whether it runs the site
 let memberships = []; // its row in each league, with the league's name
+let owners = {};  // league id -> its owner's name. The database calls this role commissioner
 let member;       // the row for the league on screen, if any
 let weeks = [];   // every week that has opened, or the next one if none has
 let week;         // the week on screen
@@ -182,7 +183,7 @@ function showHeader() {
     home: [member.display_name, record(me), `${ordinal(me.place)} of ${standings.season.length}`],
     picks: [`${weekName()} picks`, graded ? record(mine) : `${done}/${games.length}`,
       done === games.length ? "Touchdown. You're all in." : "One pick per game. One point each."],
-    league: [memberships.find((row) => row.league_id === member.league_id).name, "", `${standings.season.length} players, one point per correct pick.`],
+    league: [memberships.find((row) => row.league_id === member.league_id).name, "", `Owner: ${owners[member.league_id] ?? "none"}. Players: ${standings.season.length}.`],
     log: ["Public log", "", "Every change, for everyone to check."],
   }[view];
   get("title").textContent = title;
@@ -447,13 +448,15 @@ get("yards").innerHTML = [10, 20, 30, 40, 50, 40, 30, 20, 10]
 async function start() {
   user = await requireLogin();
   try {
-    const [rows, leagues, mine] = await Promise.all([
+    const [rows, leagues, mine, runBy] = await Promise.all([
       ask(db.from("members").select("*").eq("user_id", user.id).is("removed_at", null).order("joined_at")),
       ask(db.from("leagues").select("id,name")),
       ask(db.from("profiles").select("*").eq("user_id", user.id).maybeSingle()),
+      ask(db.from("members").select("league_id,display_name").eq("role", "commissioner").is("removed_at", null)),
     ]);
     if (!mine) return logOut(); // the account was deleted
     profile = mine;
+    owners = Object.fromEntries(runBy.map((row) => [row.league_id, row.display_name]));
     memberships = rows.map((row) => ({ ...row, name: leagues.find((league) => league.id === row.league_id).name }));
     member = memberships.find((row) => row.league_id === localStorage.getItem("league")) ?? memberships[0];
     get("me").textContent = `Logged in as ${profile.username}.`;
