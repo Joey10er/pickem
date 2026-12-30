@@ -17,7 +17,7 @@ They are in the `.sql` files in the `supabase` folder, which anyone can read.
   League. Nobody can edit it there.
 - After each kickoff, anyone can download that game's picks, so there are copies elsewhere.
 - A league's commissioner can't change lines or scores. Only the site owner can, with a reason.
-- Your email and phone are private. The site owner sees them only if you ask for a password reset.
+- Your email is private. The site owner sees it only if you ask for a password reset.
 - The database does the grading, from the picks and the final scores.
 
 ## The limit
@@ -34,7 +34,7 @@ From this folder, run `python3 -m http.server 8000`, then open http://localhost:
 ## Publish a change
 
 Browsers keep files for about 10 minutes. When you change a script or `style.css`, raise the
-number in every `?v=6` in `index.html` and `login.html`, so nobody gets a mix of old and new files.
+number in every `?v=7` in `index.html` and `login.html`, so nobody gets a mix of old and new files.
 
 ## Test the rules
 

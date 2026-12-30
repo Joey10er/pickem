@@ -43,11 +43,11 @@ Match the owner's existing recipe book site (public repo `Joey10er/recipe-book`)
 
 - Plain HTML, CSS and JavaScript on GitHub Pages. No framework and no build step.
 - Supabase for accounts and data, as a NEW project separate from the recipe book.
-- Reuse the login from that repo: `login.html`, `usernameToEmail` in `app.js`, `supabase/functions/sign-up/index.ts` and the matching parts of `SETUP.md`. It uses a username and password. Sign-up is open and asks for an email and phone (changed December 30, 2026). Change the made-up email domain to `@pickem.invalid` in both places.
+- Reuse the login from that repo: `login.html`, `usernameToEmail` in `app.js`, `supabase/functions/sign-up/index.ts` and the matching parts of `SETUP.md`. It uses a username and password. Sign-up is open and asks for an email (changed December 30, 2026). Change the made-up email domain to `@pickem.invalid` in both places.
 - Turn off open sign-ups in Supabase. Row level security on every table.
 - Only the project URL and publishable key go in `config.js`. The secret key and odds key are Supabase secrets. The repo is public, so never commit them.
 
-Password resets: the player asks from the login page, and the site owner texts or emails them a one-time link. The owner never sees a password, but making a link would also let the owner into an account, so every one is logged. Automatic emails would need an email service.
+Password resets: the player asks from the login page, and the site owner emails them a one-time link. The owner never sees a password, but making a link would also let the owner into an account, so every one is logged. Automatic emails would need an email service.
 
 ## Data
 
@@ -59,7 +59,7 @@ Password resets: the player asks from the login page, and the site owner texts o
 - `tiebreaks`: league, user, week, chosen game, guess, saved at. One per player per week. Same hiding, kickoff and logging rules as picks, using the chosen game's kickoff
 - `season_start`: league, user, W-L-P and weeks won before the site launched, with splits where known
 - `pick_log` and `admin_log`: append-only
-- `profiles`: user, username, email, phone, whether they run the site. Private to each player
+- `profiles`: user, username, email, whether they run the site. Private to each player
 - `photos`: user, a small profile photo. Only its owner can read or change it
 
 Include `league_id` from day one so other groups can start leagues later without a rewrite. Players create and join leagues from the Account tab, each with its own code (added December 30, 2026). A league counts only games that kick off after it was created.

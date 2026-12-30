@@ -18,13 +18,6 @@ const admin = createClient(
   { auth: { persistSession: false, autoRefreshToken: false } },
 );
 
-// "(555) 555-0100" becomes "+15555550100". A number with no country code is American.
-function cleanPhone(text: string) {
-  const digits = text.replace(/\D/g, "");
-  if (text.trim().startsWith("+")) return "+" + digits;
-  return digits.length === 10 ? "+1" + digits : "+" + digits;
-}
-
 async function resetPassword(token: string, password: string) {
   const { data: userId, error } = await admin.rpc("reset_user", { p_token: token });
   if (error) {
@@ -57,15 +50,11 @@ Deno.serve(async (request) => {
 
   const username = String(body?.username ?? "").trim();
   const email = String(body?.email ?? "").trim();
-  const phone = cleanPhone(String(body?.phone ?? ""));
   if (!/^[A-Za-z0-9_-]{3,20}$/.test(username)) {
     return reply(400, { error: "Usernames are 3 to 20 letters, numbers, dashes or underscores." });
   }
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || email.length > 254) {
     return reply(400, { error: "Please check your email address." });
-  }
-  if (!/^\+\d{10,15}$/.test(phone)) {
-    return reply(400, { error: "Please check your phone number, including the area code." });
   }
 
   const { data, error } = await admin.auth.admin.createUser({
@@ -84,7 +73,7 @@ Deno.serve(async (request) => {
   }
 
   const { error: profileError } = await admin.from("profiles")
-    .insert({ user_id: data.user.id, username, email, phone });
+    .insert({ user_id: data.user.id, username, email });
   if (profileError) {
     // Free the username so they can try again
     await admin.auth.admin.deleteUser(data.user.id);

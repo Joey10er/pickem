@@ -125,8 +125,7 @@ get("resets").addEventListener("click", async (event) => {
     const text = `Hi ${row.username}, set a new pick'em password here. The link works once, for 24 hours: ${link}`;
     const body = encodeURIComponent(text);
     box.querySelector(".bar").innerHTML =
-      (row.phone ? `<a class="b" href="sms:${escapeHtml(row.phone)}?&body=${body}">Text it</a>` : "")
-      + (row.email ? `<a class="b" href="mailto:${encodeURIComponent(row.email)}?subject=${encodeURIComponent("Your pick'em password")}&body=${body}">Email it</a>` : "")
+      (row.email ? `<a class="b" href="mailto:${encodeURIComponent(row.email)}?subject=${encodeURIComponent("Your pick'em password")}&body=${body}">Email it</a>` : "")
       + '<button class="b">Copy it</button>';
     box.querySelector("button").onclick = () => copy(text, "Copied.");
   } catch (error) {

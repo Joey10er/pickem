@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Log in | NFL pick'em league</title>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
-  <link rel="stylesheet" href="style.css?v=6">
+  <link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
   <header>
@@ -25,9 +25,7 @@
       <div data-show="create">
         <label for="email">Email</label>
         <input class="f" id="email" type="email" autocomplete="email">
-        <label for="phone">Phone number</label>
-        <input class="f" id="phone" type="tel" autocomplete="tel">
-        <p class="note">Only used to help you get back in if you forget your password. Other players can't see them.</p>
+        <p class="note">Only used to help you get back in if you forget your password. Other players can't see it.</p>
       </div>
       <div data-show="login create reset">
         <label for="password">Password</label>
@@ -47,15 +45,15 @@
     </form>
   </main>
 
-  <script src="vendor/supabase.js?v=6"></script>
-  <script src="config.js?v=6"></script>
-  <script src="app.js?v=6"></script>
+  <script src="vendor/supabase.js?v=7"></script>
+  <script src="config.js?v=7"></script>
+  <script src="app.js?v=7"></script>
   <script>
     const get = (id) => document.getElementById(id);
     const MODES = { // heading, button, note at the top
       login: ["Log in", "Log in", ""],
       create: ["Create an account", "Create account", "Every league you join sees your username."],
-      forgot: ["Forgot your password?", "Ask for a reset link", "Whoever runs this site will text or email you a link to set a new password."],
+      forgot: ["Forgot your password?", "Ask for a reset link", "Whoever runs this site will email you a link to set a new password."],
       reset: ["Set a new password", "Save password", ""],
     };
     let mode;
@@ -109,7 +107,7 @@
         const { error } = await db.rpc("request_reset", { p_name: username });
         if (error) throw new Error("Couldn't send that. Please try again in a minute.");
         setMode("login");
-        return showMessage("Asked. If that account exists, you'll get a text or email with a link.", true);
+        return showMessage("Asked. If that account exists, whoever runs the site will email you a link.", true);
       }
       if (mode !== "login" && password !== get("confirm").value) {
         get("confirm").value = "";
@@ -122,7 +120,7 @@
         return showMessage("Password changed. Log in with your new one.", true);
       }
       if (mode === "create") {
-        await callFunction("sign-up", { username, password, email: get("email").value, phone: get("phone").value });
+        await callFunction("sign-up", { username, password, email: get("email").value });
       }
       const { error } = await db.auth.signInWithPassword({ email: usernameToEmail(username), password });
       if (error) {

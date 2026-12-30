@@ -101,7 +101,7 @@ update public.games set status = 'postponed' where id = 12;
 
 ## If a player forgets their password
 They choose **Forgot password?** on the login page. The request shows up in your **Account** tab.
-Make a link there and text or email it. Nothing alerts you, so ask them to tell you too.
+Make a link there and email it. Nothing alerts you, so ask them to tell you too.
 Passwords are stored scrambled, so nobody can look one up.
 
 If you forget your own, run this, then log in and it's done. The change is logged.
