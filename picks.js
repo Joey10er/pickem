@@ -22,7 +22,10 @@ const TEAMS = {
   TEN: ["Titans", "#0c2340"], WAS: ["Commanders", "#5a1414"],
 };
 
-let member;       // the logged-in player's row in the league
+let user;         // the logged-in account
+let profile;      // its username, and whether it runs the site
+let memberships = []; // its row in each league, with the league's name
+let member;       // the row for the league on screen, if any
 let weeks = [];   // every week that has opened, or the next one if none has
 let week;         // the week on screen
 let currentWeek;  // the week shown unless another is chosen
@@ -93,11 +96,16 @@ async function ask(request) {
 // Shows the week chosen on the League tab. Otherwise it's the first open week with a
 // game still to come, so a new week opening early doesn't hide Monday night's game.
 async function findWeek() {
-  const rows = await ask(db.from("weeks").select("*").order("freeze_at"));
+  const [allWeeks, inLeague] = await Promise.all([
+    ask(db.from("weeks").select("*").order("freeze_at")),
+    ask(db.from("league_games").select("week_id,kickoff,status")
+      .eq("league_id", member.league_id).order("kickoff", { ascending: false })),
+  ]);
+  // Skip weeks from before the league was created
+  const rows = allWeeks.filter((w) => inLeague.some((game) => game.week_id === w.id));
   const opened = rows.filter((w) => Date.parse(w.freeze_at) <= now());
   weeks = opened.length ? opened : rows.slice(0, 1);
-  const ahead = await ask(db.from("games").select("week_id")
-    .eq("status", "scheduled").gt("kickoff", new Date(now()).toISOString()));
+  const ahead = inLeague.filter((game) => game.status === "scheduled" && Date.parse(game.kickoff) > now());
   currentWeek = weeks.find((w) => ahead.some((game) => game.week_id === w.id)) ?? weeks.at(-1);
   return weeks.find((w) => w.id === chosenWeek) ?? currentWeek;
 }
@@ -130,15 +138,17 @@ async function load() {
   );
   picks = Object.fromEntries(rows.map((row) => [row.game_id, row.choice]));
 
-  get("empty").hidden = true;
+  emptyShown = false;
   showAll();
 }
 
+// Shown in place of every tab except Account
+let emptyShown = false;
 function showEmpty(heading, text) {
   get("empty").innerHTML = `<h2>${heading}</h2><p>${text}</p>`;
-  get("empty").hidden = false;
+  emptyShown = true;
   games = [];
-  for (const view of VIEWS) get("v-" + view).hidden = true;
+  route();
 }
 
 // ---------- Showing ----------
@@ -158,6 +168,12 @@ function showAll() {
 const weekName = (w = week) => (w.number ? `Week ${w.number}` : "Test week");
 
 function showHeader() {
+  if (view === "account" || emptyShown) {
+    get("title").textContent = { home: "Home", picks: "Picks", account: "Account" }[view] ?? "League";
+    get("sub").textContent = get("count").textContent = "";
+    get("field").hidden = true;
+    return;
+  }
   const done = games.filter((game) => picks[game.id]).length;
   const graded = games.some((game) => results[game.id]);
   const me = standings.season.find((row) => row.user_id === member.user_id);
@@ -166,9 +182,8 @@ function showHeader() {
     home: [member.display_name, record(me), `${ordinal(me.place)} of ${standings.season.length}`],
     picks: [`${weekName()} picks`, graded ? record(mine) : `${done}/${games.length}`,
       done === games.length ? "Touchdown. You're all in." : "One pick per game. One point each."],
-    league: ["League", "", `${standings.season.length} players, one point per correct pick.`],
+    league: [memberships.find((row) => row.league_id === member.league_id).name, "", `${standings.season.length} players, one point per correct pick.`],
     log: ["Public log", "", "Every change, for everyone to check."],
-    account: ["Account", "", "Your photo and username."],
   }[view];
   get("title").textContent = title;
   get("count").textContent = count;
@@ -430,25 +445,36 @@ get("yards").innerHTML = [10, 20, 30, 40, 50, 40, 30, 20, 10]
   .map((n, i) => `<div class="yd" style="left:${9 * (i + 1)}%"><span class="n">${n}</span></div>`).join("");
 
 async function start() {
-  const user = await requireLogin();
+  user = await requireLogin();
   try {
-    member = await ask(
-      db.from("members").select("*").eq("user_id", user.id).is("removed_at", null).limit(1).maybeSingle()
-    );
-    if (!member) return showEmpty("You're not in the league", "Ask the commissioner to check your account.");
-    get("me").textContent = `Logged in as ${member.display_name}.`;
-    await load();
+    const [rows, leagues, mine] = await Promise.all([
+      ask(db.from("members").select("*").eq("user_id", user.id).is("removed_at", null).order("joined_at")),
+      ask(db.from("leagues").select("id,name")),
+      ask(db.from("profiles").select("*").eq("user_id", user.id).maybeSingle()),
+    ]);
+    if (!mine) return logOut(); // the account was deleted
+    profile = mine;
+    memberships = rows.map((row) => ({ ...row, name: leagues.find((league) => league.id === row.league_id).name }));
+    member = memberships.find((row) => row.league_id === localStorage.getItem("league")) ?? memberships[0];
+    get("me").textContent = `Logged in as ${profile.username}.`;
+    if (member) await load();
+    else {
+      showEmpty("Join a league first", 'You can make picks once you\'re in a league. <a class="link" href="#account">Join or start one</a>');
+      if (!window.location.hash) window.location.hash = "account";
+    }
   } catch (error) {
     console.error(error);
+    // PGRST205: a table is missing, because leagues.sql hasn't been run
+    if (error.code === "PGRST205") return showEmpty("The site is being updated", "Please check back soon.");
     return showEmpty("Couldn't load the league", "Check your connection and reload the page.");
   }
 
   // A browser holds one login at a time, shared by all its tabs. If another tab
   // logs in as someone else, stop here, because this tab's saves would be rejected.
   db.auth.onAuthStateChange((event, session) => {
-    if (!member || session?.user.id === member.user_id) return;
+    if (!user || session?.user.id === user.id) return;
     if (!session) return window.location.replace("login.html");
-    member = null;
+    user = profile = member = null;
     get("me").textContent = "";
     showEmpty("Another account logged in", "This browser is now logged in as a different player. Reload to continue as them. To use two accounts at once, open the second in a private window.");
   });

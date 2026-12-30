@@ -8,6 +8,14 @@ const db = accountsOn
   ? supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY)
   : null;
 
+// A league link looks like index.html#join=THE-CODE. Keep the code while the visitor
+// logs in or signs up. The Account tab uses it.
+const joinLink = new URLSearchParams(window.location.hash.slice(1)).get("join");
+if (joinLink) {
+  sessionStorage.setItem("joinCode", joinLink);
+  history.replaceState(null, "", window.location.pathname + "#account");
+}
+
 // Supabase logs people in by email, so each username gets a made-up address.
 // No mail is ever sent to it. This must match the sign-up function.
 function usernameToEmail(username) {

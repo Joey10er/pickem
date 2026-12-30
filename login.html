@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Log in | NFL pick'em league</title>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
-  <link rel="stylesheet" href="style.css?v=4">
+  <link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
   <header>
@@ -15,110 +15,136 @@
 
   <main>
     <form class="login-form" id="form">
-      <h2 id="heading">Log in</h2>
+      <h2 id="heading"></h2>
+      <p class="note" id="intro"></p>
 
-      <label for="username">Username</label>
-      <input class="f" id="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
-
-      <label for="password">Password</label>
-      <input class="f" id="password" type="password" autocomplete="current-password" required>
-
-      <!-- Only shown when creating an account -->
-      <div id="new-account" hidden>
-        <p class="note">At least 8 characters. Save it somewhere safe, because it can't be emailed to you.</p>
+      <div data-show="login create forgot">
+        <label for="username" id="username-label"></label>
+        <input class="f" id="username" autocomplete="username" autocapitalize="none" spellcheck="false">
+      </div>
+      <div data-show="create">
+        <label for="email">Email</label>
+        <input class="f" id="email" type="email" autocomplete="email">
+        <label for="phone">Phone number</label>
+        <input class="f" id="phone" type="tel" autocomplete="tel">
+        <p class="note">Only used to help you get back in if you forget your password. Other players can't see them.</p>
+      </div>
+      <div data-show="login create reset">
+        <label for="password">Password</label>
+        <input class="f" id="password" type="password">
+      </div>
+      <div data-show="create reset">
+        <p class="note">At least 8 characters.</p>
         <label for="confirm">Confirm password</label>
         <input class="f" id="confirm" type="password" autocomplete="new-password">
-
-        <label for="invite">Invite code</label>
-        <input class="f" id="invite" autocomplete="off">
-        <p class="note">Ask whoever runs your league. The whole league sees your username.</p>
       </div>
 
       <p class="message" id="message" role="alert" hidden></p>
-      <button class="b p" id="submit">Log in</button>
-      <button class="link" id="switch" type="button">New here? Create an account</button>
+      <button class="b p" id="submit"></button>
+      <div data-show="login"><button class="link" type="button" data-mode="forgot">Forgot password?</button></div>
+      <div data-show="login"><button class="link" type="button" data-mode="create">New here? Create an account</button></div>
+      <div data-show="create forgot reset"><button class="link" type="button" data-mode="login">Back to log in</button></div>
     </form>
   </main>
 
-  <script src="vendor/supabase.js?v=4"></script>
-  <script src="config.js?v=4"></script>
-  <script src="app.js?v=4"></script>
+  <script src="vendor/supabase.js?v=5"></script>
+  <script src="config.js?v=5"></script>
+  <script src="app.js?v=5"></script>
   <script>
     const get = (id) => document.getElementById(id);
-    let creating = false; // false = logging in, true = creating an account
+    const MODES = { // heading, button, note at the top
+      login: ["Log in", "Log in", ""],
+      create: ["Create an account", "Create account", "Every league you join sees your username."],
+      forgot: ["Forgot your password?", "Ask for a reset link", "Whoever runs this site will text or email you a link to set a new password."],
+      reset: ["Set a new password", "Save password", ""],
+    };
+    let mode;
+
+    function setMode(next) {
+      mode = next;
+      const [heading, button, intro] = MODES[mode];
+      get("heading").textContent = heading;
+      get("submit").textContent = button;
+      get("intro").textContent = intro;
+      get("username-label").textContent = mode === "forgot" ? "Username or email" : "Username";
+      get("password").autocomplete = mode === "login" ? "current-password" : "new-password";
+      get("password").value = get("confirm").value = "";
+      for (const part of document.querySelectorAll("[data-show]")) {
+        part.hidden = !part.dataset.show.split(" ").includes(mode);
+        for (const input of part.querySelectorAll("input")) input.required = !part.hidden;
+      }
+      if (accountsOn) showMessage("");
+    }
+    for (const button of document.querySelectorAll("[data-mode]")) {
+      button.addEventListener("click", () => setMode(button.dataset.mode));
+    }
+
+    function showMessage(text, good = false) {
+      get("message").textContent = text;
+      get("message").hidden = !text;
+      get("message").classList.toggle("good", good);
+    }
+
+    // A reset link looks like login.html#reset=THE-TOKEN. Browsers don't send the
+    // part after # to the web server. Take it out of the address bar once it's read.
+    const resetToken = new URLSearchParams(window.location.hash.slice(1)).get("reset");
+    if (resetToken) history.replaceState(null, "", window.location.pathname);
+    // Someone who followed a league link probably needs an account
+    setMode(resetToken ? "reset" : sessionStorage.getItem("joinCode") ? "create" : "login");
 
     if (!accountsOn) {
       showMessage("This site isn't connected yet. Fill in config.js (see SETUP.md).");
       get("submit").disabled = true;
-    } else {
+    } else if (!resetToken) {
       // Already logged in? Go straight to the picks.
       db.auth.getSession().then(({ data }) => {
         if (data.session) window.location.replace("index.html");
       });
     }
 
-    function showMessage(text) {
-      get("message").textContent = text;
-      get("message").hidden = !text;
-    }
-
-    get("switch").addEventListener("click", () => {
-      creating = !creating;
-      get("heading").textContent = creating ? "Create an account" : "Log in";
-      get("submit").textContent = creating ? "Create account" : "Log in";
-      get("switch").textContent = creating
-        ? "Already have an account? Log in"
-        : "New here? Create an account";
-      get("new-account").hidden = !creating;
-      get("confirm").required = creating;
-      get("confirm").value = "";
-      get("invite").required = creating;
-      get("password").autocomplete = creating ? "new-password" : "current-password";
-      if (accountsOn) showMessage("");
-    });
-
-    // An invite link looks like login.html#invite=THE-CODE. Browsers don't send the
-    // part after # to the web server. Take it out of the address bar once it's used.
-    const invite = new URLSearchParams(window.location.hash.slice(1)).get("invite");
-    if (invite) {
-      get("switch").click();
-      get("invite").value = invite;
-      history.replaceState(null, "", window.location.pathname);
+    async function submit() {
+      const username = get("username").value.trim();
+      const password = get("password").value;
+      if (mode === "forgot") {
+        const { error } = await db.rpc("request_reset", { p_name: username });
+        if (error) throw new Error("Couldn't send that. Please try again in a minute.");
+        setMode("login");
+        return showMessage("Asked. If that account exists, you'll get a text or email with a link.", true);
+      }
+      if (mode !== "login" && password !== get("confirm").value) {
+        get("confirm").value = "";
+        get("confirm").focus();
+        throw new Error("Those passwords don't match. Please type them again.");
+      }
+      if (mode === "reset") {
+        await callFunction("sign-up", { reset: resetToken, password });
+        setMode("login");
+        return showMessage("Password changed. Log in with your new one.", true);
+      }
+      if (mode === "create") {
+        await callFunction("sign-up", { username, password, email: get("email").value, phone: get("phone").value });
+      }
+      const { error } = await db.auth.signInWithPassword({ email: usernameToEmail(username), password });
+      if (error) {
+        throw new Error(
+          error.code === "invalid_credentials"
+            ? "That username and password don't match."
+            : "Couldn't log in. Please try again in a minute."
+        );
+      }
+      window.location.replace("index.html");
     }
 
     get("form").addEventListener("submit", async (event) => {
       event.preventDefault();
-      const username = get("username").value.trim();
-      const password = get("password").value;
       showMessage("");
-      if (creating && password !== get("confirm").value) {
-        showMessage("Those passwords don't match. Please type them again.");
-        get("confirm").value = "";
-        get("confirm").focus();
-        return;
-      }
       get("submit").disabled = true;
-
       try {
-        if (creating) {
-          await callFunction("sign-up", { username, password, invite: get("invite").value.trim() });
-        }
-        const { error } = await db.auth.signInWithPassword({
-          email: usernameToEmail(username),
-          password,
-        });
-        if (error) {
-          throw new Error(
-            error.code === "invalid_credentials"
-              ? "That username and password don't match."
-              : "Couldn't log in. Please try again in a minute."
-          );
-        }
-        window.location.replace("index.html");
+        await submit();
       } catch (error) {
         showMessage(error.message);
-        get("submit").disabled = false;
       }
+      get("submit").disabled = false;
     });
   </script>
 </body>

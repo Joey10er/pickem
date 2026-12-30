@@ -14,17 +14,11 @@ more than one project, the links below ask which one to open.
 1. Open [Authentication > Sign In / Providers](https://supabase.com/dashboard/project/_/auth/providers).
 2. Turn off **Allow new users to sign up** and save. Leave the **Email** provider on.
 
-Accounts can then only be made with your invite code.
+Accounts can then only be made through the site's own sign-up form.
 
-## 3. Add your invite code
-1. Open [Edge Functions > Secrets](https://supabase.com/dashboard/project/_/functions/secrets).
-2. Key: `INVITE_CODE`. Value: a long phrase to give your players. Click **Save**.
-
-Never put the code in this repo. The repo is public.
-
-To send someone a link with the code already filled in, add it to the end of the login
-page's address, with `%20` in place of any spaces: `login.html#invite=THE-CODE`. Send it
-privately, because anyone with the link can join.
+## 3. Add leagues, accounts and photos
+First finish "Turning on automatic lines and scores" below. Then, in the SQL Editor, run all of
+`supabase/photos.sql`, then all of `supabase/leagues.sql`, once each.
 
 ## 4. Add the sign-up function
 1. Open [Edge Functions](https://supabase.com/dashboard/project/_/functions) and choose
@@ -32,28 +26,34 @@ privately, because anyone with the link can join.
 2. Name it exactly `sign-up`. Replace the sample code with all of
    `supabase/functions/sign-up/index.ts`, then click **Deploy function**.
 3. Open the function's settings and turn **Verify JWT** off. People signing up aren't
-   logged in yet, so the function checks the invite code instead.
+   logged in yet.
 
 ## 5. Connect the site
 Open [Settings > API Keys](https://supabase.com/dashboard/project/_/settings/api-keys) and copy
 the publishable key (`sb_publishable_...`) into `config.js`. The project URL is in the
 **Connect** window, opened from the top of the dashboard. Never use the secret key here.
 
-## 6. Make yourself commissioner
+## 6. Make yourself the site owner
 Create your account on the site, then run this in the SQL Editor with your username:
 
 ```sql
-update public.members set role = 'commissioner' where display_name = 'Joey';
+update public.profiles set is_owner = true where username = 'Joey';
 ```
+
+The site owner can fix lines and scores, which every league shares, and make password reset
+links. Being a league's commissioner is separate: whoever creates a league gets that.
+
+## Leagues
+Anyone with an account can start a league from the **Account** tab. Its commissioner gets a code
+and an invite link there. A league counts only games that kick off after it was created.
 
 ## Trying it with a pretend week
 Run `supabase/test-week.sql` in the SQL Editor. When you're done, run
-`supabase/remove-test-week.sql`. To delete a test account after that:
+`supabase/remove-test-week.sql`.
 
-```sql
-delete from public.members where display_name = 'Test2';
-delete from auth.users where email = 'test2@pickem.invalid'; -- lowercase
-```
+To start over, `supabase/remove-all-players.sql` deletes every account, league and pick.
+Deleting a user in the dashboard fails once they've joined a league, because their history
+points to their account.
 
 ## Turning on automatic lines and scores
 1. Get a free key at [The Odds API](https://the-odds-api.com). It arrives by email.
@@ -90,8 +90,8 @@ insert into public.seasons (season, first_wednesday) values (2027, '2027-09-08')
 To keep playing in the playoffs, raise `last_week` for that season (the wild card round is 19).
 
 ## Correcting a line or a score
-On the site, open **League > See the public log**. As commissioner you get a form there. It
-needs a reason, and the whole league can see it.
+On the site, open **League > See the public log**. As site owner you get a form there. It changes
+every league, needs a reason, and everyone can see it.
 
 If a game is called off for good, mark it postponed so the week can finish without it:
 
@@ -100,11 +100,14 @@ update public.games set status = 'postponed' where id = 12;
 ```
 
 ## If a player forgets their password
-Accounts have no email, so you reset it. Run this with their username in lowercase,
-then tell them the new password. The reset is logged automatically.
+They choose **Forgot password?** on the login page. The request shows up in your **Account** tab.
+Make a link there and text or email it. Nothing alerts you, so ask them to tell you too.
+Passwords are stored scrambled, so nobody can look one up.
+
+If you forget your own, run this, then log in and it's done. The change is logged.
 
 ```sql
 update auth.users
 set encrypted_password = extensions.crypt('new-password-here', extensions.gen_salt('bf'))
-where email = 'their-username@pickem.invalid';
+where email = 'your-username@pickem.invalid'; -- lowercase
 ```

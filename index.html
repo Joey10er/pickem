@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>NFL pick'em league</title>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
-  <link rel="stylesheet" href="style.css?v=4">
+  <link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
   <header>
@@ -70,8 +70,8 @@
     <section id="v-log" hidden>
       <p><a class="link" href="#league">Back to League</a></p>
       <div id="tools" hidden>
-        <h2>Commissioner</h2>
-        <p class="note">Everything here is logged with your name and reason, and the whole league can see it.</p>
+        <h2>Fix a line or score</h2>
+        <p class="note">This changes it for every league. Everything here is logged with your name and reason, and the whole league can see it.</p>
         <form id="tool-form">
           <label for="tool-game">Game</label><select class="f" id="tool-game"></select>
           <label for="tool-kind">What to change</label>
@@ -105,6 +105,27 @@
         <p class="note" id="photo-note" role="status"></p>
         <p class="note">Username</p>
         <h2 id="username"></h2>
+        <p class="note" id="since"></p>
+      </div>
+
+      <h2>Your leagues</h2>
+      <div id="leagues"></div>
+      <h2>Join a league</h2>
+      <form class="inline" id="join-form">
+        <div><label for="join-code">League code</label><input class="f" id="join-code" autocomplete="off" autocapitalize="characters" spellcheck="false" required></div>
+        <button class="b p">Join</button>
+      </form>
+      <h2>Start your own league</h2>
+      <p class="note">You'll be its commissioner, and get a code to share with your friends.</p>
+      <form class="inline" id="create-form">
+        <div><label for="league-name">League name</label><input class="f" id="league-name" autocomplete="off" minlength="3" maxlength="40" required></div>
+        <button class="b">Create</button>
+      </form>
+
+      <div id="resets-box" hidden>
+        <h2>Password resets</h2>
+        <p class="note">Only you see this, because you run the site. Make a link, then send it yourself. It works once, for 24 hours, and the player's leagues can see that you made it.</p>
+        <div id="resets"></div>
       </div>
     </section>
 
@@ -113,11 +134,11 @@
   <nav aria-label="Views"><a href="#home">Home</a><a href="#picks">Picks</a><a href="#league">League</a><a href="#account">Account</a></nav>
   <p id="toast" role="alert" hidden></p>
 
-  <script src="vendor/supabase.js?v=4"></script>
-  <script src="config.js?v=4"></script>
-  <script src="app.js?v=4"></script>
-  <script src="picks.js?v=4"></script>
-  <script src="account.js?v=4"></script>
-  <script src="league.js?v=4"></script>
+  <script src="vendor/supabase.js?v=5"></script>
+  <script src="config.js?v=5"></script>
+  <script src="app.js?v=5"></script>
+  <script src="picks.js?v=5"></script>
+  <script src="account.js?v=5"></script>
+  <script src="league.js?v=5"></script>
 </body>
 </html>

@@ -32,7 +32,7 @@ The last site was abandoned because players stopped trusting the person who ran 
 2. **Closed at kickoff.** The database rejects any insert, update or delete of a pick after kickoff.
 3. **Frozen lines.** A trigger rejects changes to a spread or total after the freeze, except through one correction function that requires a reason.
 4. **Public log.** Every pick change is written by trigger to an append-only `pick_log` with the time. A pick's log entries become visible to the league at kickoff. Line corrections, score corrections and admin actions are visible to everyone right away. No one can edit or delete log rows through the site.
-5. **No special powers.** The commissioner role can correct a line or score, with a reason, and remove a player. It cannot see hidden picks or edit anyone's pick.
+5. **No special powers.** A league's commissioner can remove a player and share the league code. The site owner can correct a line or score, with a reason, because every league shares them. Neither can see hidden picks or edit anyone's pick.
 6. **Downloadable picks.** After each kickoff anyone can download that game's picks as a CSV, so there are copies outside the database.
 
 Be honest about the limit: whoever owns the Supabase project can still open the database directly. Put that in the README, and suggest a second trusted player as co-owner.
@@ -43,11 +43,11 @@ Match the owner's existing recipe book site (public repo `Joey10er/recipe-book`)
 
 - Plain HTML, CSS and JavaScript on GitHub Pages. No framework and no build step.
 - Supabase for accounts and data, as a NEW project separate from the recipe book.
-- Reuse the login from that repo: `login.html`, `usernameToEmail` in `app.js`, `supabase/functions/sign-up/index.ts` and the matching parts of `SETUP.md`. It uses a username and password, plus an invite code checked in an Edge Function. Change the made-up email domain to `@pickem.invalid` in both places.
+- Reuse the login from that repo: `login.html`, `usernameToEmail` in `app.js`, `supabase/functions/sign-up/index.ts` and the matching parts of `SETUP.md`. It uses a username and password. Sign-up is open and asks for an email and phone (changed December 30, 2026). Change the made-up email domain to `@pickem.invalid` in both places.
 - Turn off open sign-ups in Supabase. Row level security on every table.
-- Only the project URL and publishable key go in `config.js`. The secret key, odds key and invite code are Supabase secrets. The repo is public, so never commit them.
+- Only the project URL and publishable key go in `config.js`. The secret key and odds key are Supabase secrets. The repo is public, so never commit them.
 
-Password resets: accounts have no real email, so the owner resets them by hand, as in the recipe book. That is workable at first, but a reset also lets the owner into an account, so log every reset. Before opening to other leagues, move to real email login.
+Password resets: the player asks from the login page, and the site owner texts or emails them a one-time link. The owner never sees a password, but making a link would also let the owner into an account, so every one is logged. Automatic emails would need an email service.
 
 ## Data
 
@@ -59,9 +59,10 @@ Password resets: accounts have no real email, so the owner resets them by hand, 
 - `tiebreaks`: league, user, week, chosen game, guess, saved at. One per player per week. Same hiding, kickoff and logging rules as picks, using the chosen game's kickoff
 - `season_start`: league, user, W-L-P and weeks won before the site launched, with splits where known
 - `pick_log` and `admin_log`: append-only
+- `profiles`: user, username, email, phone, whether they run the site. Private to each player
 - `photos`: user, a small profile photo. Only its owner can read or change it
 
-Include `league_id` from day one so other groups can start leagues later without a rewrite. Build the screens for one league only for now.
+Include `league_id` from day one so other groups can start leagues later without a rewrite. Players create and join leagues from the Account tab, each with its own code (added December 30, 2026). A league counts only games that kick off after it was created.
 
 Grade in one SQL function or view, not in the browser. With away score A, home score H, home spread S and total T:
 
@@ -91,7 +92,7 @@ The Odds API (https://the-odds-api.com), free plan: 500 credits a month. Check i
 2. **Grading and standings.** Scores entered by hand, plus the Home and League tabs. Import current season records from the league's Excel file into `season_start`.
 3. **Automation.** Scheduled lines, the freeze, scores.
 4. **Fairness screens.** The log page and the CSV download. The database rules themselves are part of phase 1.
-5. **Later, not now.** Super Bowl props, other groups starting leagues. No money handling of any kind.
+5. **Later, not now.** Super Bowl props. No money handling of any kind.
 
 ## Tests that must pass before anyone is invited
 

@@ -3,7 +3,7 @@ import { test, before, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { newDatabase, asUser, sqlFile } from "./fake-supabase.js";
 
-let db, league, ann, bob, boss, week, game, laterGame;
+let db, league, ann, bob, boss, owner, week, game, laterGame;
 
 const one = async (sql, params) => (await db.query(sql, params)).rows[0];
 const pick = (user, gameId, choice = "h") =>
@@ -27,6 +27,7 @@ async function addPlayer(name, role = "player") {
     [name + "@pickem.invalid"]);
   await db.query("insert into members (league_id, user_id, display_name, role) values ($1, $2, $3, $4)",
     [league, id, name, role]);
+  await db.query("insert into profiles (user_id, username, email, phone) values ($1, $2, $3, '+15555550100')", [id, name, name + "@example.com"]);
   return id;
 }
 
@@ -36,6 +37,8 @@ before(async () => {
   ann = await addPlayer("Ann");
   bob = await addPlayer("Bob");
   boss = await addPlayer("Boss", "commissioner");
+  owner = await addPlayer("Owner");
+  await db.query("update profiles set is_owner = true where user_id = $1", [owner]);
 });
 
 // Every test starts with two games that haven't started. Both are less than 48
@@ -71,7 +74,7 @@ test("before kickoff, others see only how many picks someone has in", async () =
   await pick(ann, game);
   await pick(ann, laterGame);
   const counts = await asUser(db, bob, "select * from pick_counts($1, $2)", [league, week]);
-  assert.deepEqual(counts.map((c) => [c.display_name, Number(c.picked)]), [["Ann", 2], ["Bob", 0], ["Boss", 0]]);
+  assert.deepEqual(counts.map((c) => [c.display_name, Number(c.picked)]), [["Ann", 2], ["Bob", 0], ["Boss", 0], ["Owner", 0]]);
 });
 
 test("someone without an account, or outside the league, sees nothing", async () => {
@@ -184,15 +187,17 @@ test("a frozen line can't be changed without a logged reason", async () => {
 
   const correct = (user, reason) =>
     asUser(db, user, "select correct_line($1, -7, 45.5, $2)", [game, reason]);
-  await assert.rejects(correct(ann, "typo"), /Only the commissioner/);
-  await assert.rejects(correct(boss, "  "), /needs a reason/);
+  // Lines are shared by every league, so a commissioner can't change them either
+  await assert.rejects(correct(ann, "typo"), /Only the site owner/);
+  await assert.rejects(correct(boss, "typo"), /Only the site owner/);
+  await assert.rejects(correct(owner, "  "), /needs a reason/);
   await assert.rejects(asUser(db, boss, "update games set home_spread = -7"), /permission denied/);
-  await correct(boss, "Typed the wrong number");
+  await correct(owner, "Typed the wrong number");
 
   const log = await asUser(db, bob, "select * from admin_log where action = 'line corrected'");
   assert.equal(log.length, 1);
   assert.equal(log[0].reason, "Typed the wrong number");
-  assert.equal(log[0].actor, boss);
+  assert.equal(log[0].actor, owner);
   await assert.rejects(db.query("update games set home_spread = -9 where id = $1", [game]), /Lines are frozen/);
 
   // Moving the kickoff after the freeze doesn't unfreeze it

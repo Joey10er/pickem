@@ -25,6 +25,7 @@ beforeEach(async () => {
     await db.query("insert into members (league_id, user_id, display_name, role) values ($1, $2, $3, $4)",
       [league, id, name, name === "Cat" ? "commissioner" : "player"]);
     players[name] = id;
+    await db.query("insert into profiles (user_id, username, is_owner) values ($1, $2, $2 = 'Cat')", [id, name]);
   }
 });
 
@@ -121,6 +122,17 @@ test("no winner until every game is final, and a postponed game doesn't hold it 
   assert.deepEqual(await winners(w), ["Ann"]);
 });
 
+test("a new league doesn't count games from before it was created", async () => {
+  const w = await week(1, [[20, 30, -3, 40]], { Ann: "h" });
+  const id = (await asUser(db, players.Bob, "select create_league('Late starters') as id"))[0].id;
+  const [row] = await asUser(db, players.Bob, "select * from season_table($1, 2026)", [id]);
+  assert.deepEqual([row.wins, row.losses, row.weeks_won].map(Number), [0, 0, 0]);
+  assert.equal((await asUser(db, players.Bob, "select * from league_games where league_id = $1", [id])).length, 0);
+  assert.deepEqual(await winners(w), ["Ann"]); // the older league still counts them
+  await db.query("delete from members where league_id = $1", [id]);
+  await db.query("delete from leagues where id = $1", [id]);
+});
+
 test("standings and pick totals don't give away a hidden pick", async () => {
   const w = await week(1, [[20, 30, -3, 40], "open"], { Ann: "hu", Bob: "hu" });
   await unguarded(() => db.query("update games set kickoff = now() + interval '1 hour' where id = $1", [w.games[1]]));
@@ -133,12 +145,12 @@ test("standings and pick totals don't give away a hidden pick", async () => {
   assert.equal((await asUser(db, id, "select * from season_table($1, 2026)", [league])).length, 0);
 });
 
-test("scores by hand need the commissioner, a started game and a reason, and are logged", async () => {
+test("scores by hand need the site owner, a started game and a reason, and are logged", async () => {
   const w = await week(1, ["open", "open"], { Ann: "hh" });
   await unguarded(() => db.query("update games set kickoff = now() + interval '1 hour' where id = $1", [w.games[1]]));
   const score = (who, game, reason = "The pull failed", home = 30) =>
     asUser(db, players[who], "select correct_score($1, 20, $3, $2)", [game, reason, home]);
-  await assert.rejects(score("Ann", w.games[0]), /Only the commissioner/);
+  await assert.rejects(score("Ann", w.games[0]), /Only the site owner/);
   await assert.rejects(score("Cat", w.games[0], ""), /needs a reason/);
   await assert.rejects(score("Cat", w.games[1]), /needs to have started/);
   await score("Cat", w.games[0]);

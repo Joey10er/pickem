@@ -34,16 +34,20 @@ function ordinal(n) {
 // ---------- Tabs ----------
 
 function route() {
-  if (!games.length) return;
+  if (!games.length && !emptyShown) return; // still loading
   const name = window.location.hash.slice(1);
   view = VIEWS.includes(name) ? name : "home";
-  for (const each of VIEWS) get("v-" + each).hidden = each !== view;
+  // The Account tab works without a league or games, but not without a login
+  const blocked = emptyShown && !(view === "account" && profile);
+  for (const each of VIEWS) get("v-" + each).hidden = blocked || each !== view;
+  get("empty").hidden = !blocked;
   for (const link of document.querySelectorAll("nav a")) {
     const current = link.hash === "#" + (view === "log" ? "league" : view);
     if (current) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
   showHeader();
+  if (blocked) return;
   if (view === "log") showLog();
   if (view === "account") showAccount();
 }
@@ -233,6 +237,10 @@ get("by-game").addEventListener("click", async (event) => {
 
 // ---------- Public log ----------
 
+// Lines and scores are fixed by the site owner, who may not be in this league
+const actorName = (userId) =>
+  standings.season.some((row) => row.user_id === userId) ? nameOf(userId) : "the site owner or a removed player";
+
 async function showLog() {
   get("pick-log-title").textContent = `${weekName()} pick changes`;
   showTools();
@@ -247,7 +255,7 @@ async function showLog() {
     get("admin-log").innerHTML = admin.map((entry) => `<div class="row"><span>
       <strong>${escapeHtml(entry.action[0].toUpperCase() + entry.action.slice(1))}:</strong> ${escapeHtml(entry.details)}
       ${entry.reason ? `<br>Reason: ${escapeHtml(entry.reason)}` : ""}
-      <br>${time(entry.at)}, ${entry.actor ? "by " + escapeHtml(nameOf(entry.actor)) : "automatic or directly in the database"}</span></div>`).join("")
+      <br>${time(entry.at)}, ${entry.actor ? "by " + escapeHtml(actorName(entry.actor)) : "automatic or directly in the database"}</span></div>`).join("")
       || '<p class="note">Nothing yet.</p>';
     get("pick-log").innerHTML = changes.map((entry) => {
       const game = games.find((each) => each.id === entry.game_id);
@@ -261,10 +269,10 @@ async function showLog() {
   }
 }
 
-// ---------- Commissioner tools ----------
+// ---------- Site owner tools ----------
 
 function showTools() {
-  get("tools").hidden = member.role !== "commissioner";
+  get("tools").hidden = !profile.is_owner;
   const chosen = get("tool-game").value;
   get("tool-game").innerHTML = games.map((game) => `<option value="${game.id}">${escapeHtml(matchup(game))}</option>`).join("");
   if (games.some((game) => String(game.id) === chosen)) get("tool-game").value = chosen;

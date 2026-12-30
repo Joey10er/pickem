@@ -1,5 +1,5 @@
-// Creates an account from a username, password and invite code, and joins the league.
-// This runs on Supabase, not in the browser, so the invite code stays secret.
+// Creates an account, or sets a new password from a reset link.
+// This runs on Supabase, not in the browser, because only the secret key can do either.
 import { createClient } from "npm:@supabase/supabase-js@2.121.0";
 
 const cors = {
@@ -18,27 +18,55 @@ const admin = createClient(
   { auth: { persistSession: false, autoRefreshToken: false } },
 );
 
+// "(555) 555-0100" becomes "+15555550100". A number with no country code is American.
+function cleanPhone(text: string) {
+  const digits = text.replace(/\D/g, "");
+  if (text.trim().startsWith("+")) return "+" + digits;
+  return digits.length === 10 ? "+1" + digits : "+" + digits;
+}
+
+async function resetPassword(token: string, password: string) {
+  const { data: userId, error } = await admin.rpc("reset_user", { p_token: token });
+  if (error) {
+    console.error(error);
+    return reply(500, { error: "Couldn't check that link. Please try again." });
+  }
+  if (!userId) {
+    return reply(403, { error: "That link has expired or was already used. Ask for a new one." });
+  }
+  const { error: saveError } = await admin.auth.admin.updateUserById(userId, { password });
+  if (saveError?.code === "weak_password") return reply(400, { error: "Please pick a stronger password." });
+  if (saveError) {
+    console.error(saveError);
+    return reply(500, { error: "Couldn't save the new password. Please try again." });
+  }
+  const { error: finishError } = await admin.rpc("finish_reset", { p_user: userId });
+  if (finishError) console.error(finishError); // the link still expires by itself
+  return reply(200, { ok: true });
+}
+
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers: cors });
 
   const body = await request.json().catch(() => null);
-  const username = String(body?.username ?? "").trim();
   const password = String(body?.password ?? "");
-
-  const inviteCode = Deno.env.get("INVITE_CODE");
-  if (!inviteCode) return reply(500, { error: "Sign-ups aren't set up yet." });
-  if (body?.invite !== inviteCode) return reply(403, { error: "That invite code isn't right." });
-  if (!/^[A-Za-z0-9_-]{3,20}$/.test(username)) {
-    return reply(400, { error: "Usernames are 3 to 20 letters, numbers, dashes or underscores." });
-  }
   if (password.length < 8) {
     return reply(400, { error: "Passwords need at least 8 characters." });
   }
+  if (body?.reset) return await resetPassword(String(body.reset), password);
 
-  // One league for now. When there are more, the invite code will pick the league.
-  const { data: league } = await admin
-    .from("leagues").select("id").order("created_at").limit(1).maybeSingle();
-  if (!league) return reply(500, { error: "The league isn't set up yet." });
+  const username = String(body?.username ?? "").trim();
+  const email = String(body?.email ?? "").trim();
+  const phone = cleanPhone(String(body?.phone ?? ""));
+  if (!/^[A-Za-z0-9_-]{3,20}$/.test(username)) {
+    return reply(400, { error: "Usernames are 3 to 20 letters, numbers, dashes or underscores." });
+  }
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || email.length > 254) {
+    return reply(400, { error: "Please check your email address." });
+  }
+  if (!/^\+\d{10,15}$/.test(phone)) {
+    return reply(400, { error: "Please check your phone number, including the area code." });
+  }
 
   const { data, error } = await admin.auth.admin.createUser({
     email: username.toLowerCase() + "@pickem.invalid", // must match app.js
@@ -55,16 +83,16 @@ Deno.serve(async (request) => {
     return reply(500, { error: "Couldn't create the account. Please try again." });
   }
 
-  const { error: joinError } = await admin.from("members").insert({
-    league_id: league.id,
-    user_id: data.user.id,
-    display_name: username,
-  });
-  if (joinError) {
-    console.error(joinError);
+  const { error: profileError } = await admin.from("profiles")
+    .insert({ user_id: data.user.id, username, email, phone });
+  if (profileError) {
     // Free the username so they can try again
     await admin.auth.admin.deleteUser(data.user.id);
-    return reply(500, { error: "Couldn't join the league. Please try again." });
+    if (profileError.code === "23505") {
+      return reply(409, { error: "There's already an account with that email. Try Forgot password." });
+    }
+    console.error(profileError);
+    return reply(500, { error: "Couldn't create the account. Please try again." });
   }
   return reply(200, { ok: true });
 });
